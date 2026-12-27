@@ -306,7 +306,9 @@ routing_revision = re.search(r'name="revision" value="([^\"]+)"', routing_page)[
 routing_spec["enabled"] = False
 assert "Routing settings saved." in submit("/routing", routing_page, operation="apply", revision=routing_revision,
                                            spec=json.dumps(routing_spec))
-assert client.open("http://127.0.0.1:11987/metrics", timeout=15).status == 200
+with client.open("http://127.0.0.1:11987/health", timeout=15) as response:
+    assert response.status == 200
+    assert json.loads(response.read())["status"] == "ok"
 deadline = time.monotonic() + 10
 while True:
     clients, dashboard = get("/clients"), get("/")
