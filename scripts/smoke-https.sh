@@ -23,6 +23,7 @@ localhost {
     reverse_proxy 127.0.0.1:8080
 }
 CADDY
+sudo chmod 0644 /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl restart caddy.service
 for _ in {1..30}; do
