@@ -38,38 +38,9 @@ def compile_routing(spec):
         if protocol == "saturn":
             if len(cascades) >= 32:
                 raise ValueError("Up to 32 cascades are supported.")
-            if "endpoint" in outbound:
-                if not isinstance(outbound["endpoint"], dict):
-                    raise ValueError(f"{tag}: provide a Saturn endpoint object.")
-                client = tomlkit.document().append("endpoint", outbound["endpoint"])
-            else:
-                raw = outbound.get("config")
-                if not isinstance(raw, str):
-                    raise ValueError(f"{tag}: provide Saturn connection settings.")
-                client = tomlkit.parse(raw)
-                # An endpoint export and a full CLI configuration use different shapes.
-                if "endpoint" not in client:
-                    client = tomlkit.document().append("endpoint", client)
-            endpoint = client["endpoint"]
-            if not isinstance(endpoint, dict):
-                raise ValueError(f"{tag}: an endpoint table is required.")
-            if not all(
-                isinstance(endpoint.get(key), str) and endpoint[key] for key in ("hostname", "username", "password")
-            ) or not isinstance(endpoint.get("addresses"), list) or not endpoint["addresses"] or not all(
-                isinstance(address, str) and address for address in endpoint["addresses"]
-            ):
-                raise ValueError(f"{tag}: provide hostname, addresses, username, and password.")
-            if endpoint.get("client_random_prefix") and not endpoint.get("client_random"):
-                endpoint["client_random"] = endpoint["client_random_prefix"]
-            endpoint.pop("client_random_prefix", None)
-            endpoint.setdefault("upstream_protocol", "http2")
-            endpoint.setdefault("tls_profile", "chrome")
             port = FIRST_CASCADE_PORT + len(cascades)
-            client["listener"] = {"socks": {"address": f"127.0.0.1:{port}"}}
-            client["vpn_mode"] = "general"
-            client["exclusions"] = []
-            client["killswitch_enabled"] = False
-            cascades[port] = tomlkit.dumps(client)
+            client = saturn_cascade_client(tag, outbound, port)
+            cascades[port] = client
             outbounds[tag] = {"tag": tag, "protocol": "socks", "settings": {
                 "servers": [{"address": "127.0.0.1", "port": port}]}}
         else:
@@ -98,6 +69,82 @@ def compile_routing(spec):
         "outbounds": [outbounds[default], *(v for k, v in outbounds.items() if k != default)],
         "routing": {"domainStrategy": strategy, "rules": rules},
     }, cascades
+
+def _cascade_server(tag, server):
+    if not isinstance(server, dict):
+        raise ValueError(f"{tag}: provide a Saturn server configuration.")
+    addresses = server.get("addresses")
+    if (not isinstance(addresses, list) or not addresses
+            or not all(isinstance(address, str) and address.strip() for address in addresses)):
+        raise ValueError(f"{tag}: provide Saturn server addresses.")
+    sni = server.get("sni")
+    if not isinstance(sni, str) or not sni.strip():
+        raise ValueError(f"{tag}: provide a Saturn TLS hostname (sni).")
+    device_key = server.get("device_key")
+    enroll_grant = server.get("enroll_grant")
+    if not (isinstance(device_key, str) and device_key.strip()) and not (
+            isinstance(enroll_grant, str) and enroll_grant.strip()):
+        raise ValueError(f"{tag}: provide a Saturn device_key or enroll_grant.")
+    transport = server.get("transport", "auto")
+    if transport not in ("auto", "quic", "tcp"):
+        raise ValueError(f"{tag}: Saturn transport must be auto, quic, or tcp.")
+    pin = server.get("pin_sha256")
+    if pin is not None and (not isinstance(pin, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", pin.strip())):
+        raise ValueError(f"{tag}: Saturn pin_sha256 must be 64 hex characters.")
+    normalized = tomlkit.table()
+    normalized["addresses"] = [address.strip() for address in addresses]
+    normalized["sni"] = sni.strip()
+    if isinstance(pin, str) and pin.strip():
+        normalized["pin_sha256"] = pin.strip().lower()
+    if isinstance(device_key, str) and device_key.strip():
+        normalized["device_key"] = device_key.strip().lower()
+    if isinstance(enroll_grant, str) and enroll_grant.strip():
+        normalized["enroll_grant"] = enroll_grant.strip()
+    normalized["transport"] = transport
+    for key in ("stealth", "padding"):
+        value = server.get(key, True)
+        if not isinstance(value, bool):
+            raise ValueError(f"{tag}: Saturn {key} must be true or false.")
+        normalized[key] = value
+    for key in ("keepalive_secs", "idle_timeout_secs"):
+        if key in server:
+            value = server[key]
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{tag}: Saturn {key} must be a positive integer.")
+            normalized[key] = value
+    return normalized
+
+
+def saturn_cascade_client(tag, outbound, port):
+    """Build a Saturn Client v1.0 TOML config whose SOCKS5 listener uses ``port``."""
+    if "endpoint" in outbound:
+        client = tomlkit.document()
+        client["server"] = _cascade_server(tag, outbound["endpoint"])
+    else:
+        raw = outbound.get("config")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError(f"{tag}: provide Saturn connection settings.")
+        try:
+            client = tomlkit.parse(raw)
+        except Exception as error:
+            raise ValueError(f"{tag}: Saturn client TOML could not be parsed.") from error
+        if not isinstance(client, dict) or "server" not in client:
+            raise ValueError(f"{tag}: Saturn client TOML needs a [server] table.")
+        client["server"] = _cascade_server(tag, client["server"])
+    listener = client.get("listener")
+    if not isinstance(listener, dict):
+        listener = tomlkit.table()
+        client["listener"] = listener
+    socks = listener.get("socks")
+    if not isinstance(socks, dict):
+        socks = tomlkit.table()
+        listener["socks"] = socks
+    socks["enabled"] = True
+    socks["enable_udp"] = True
+    socks["listen"] = f"127.0.0.1:{port}"
+    listener.pop("tun", None)
+    return tomlkit.dumps(client)
+
 
 def xray_env(assets):
     return {**os.environ, "XRAY_LOCATION_ASSET": str(assets)}

@@ -32,27 +32,30 @@ function cascadeForm(box, outbound) {
     {fields: "Connection fields", toml: "Paste exported TOML"}, imported ? "toml" : "fields"));
   mode.addEventListener("change", () => { if (collect()) redraw(); });
   if (imported) {
-    const config = input(box, "Remote endpoint TOML", outbound.config, "Paste the Saturn TOML export", true);
+    const config = input(box, "Saturn client TOML", outbound.config, "Paste [server] connection settings", true);
     return () => mode.value === "toml" ? {config: config.value} : {endpoint: {}};
   }
   const settings = outbound.endpoint ?? {};
   const grid = node("div", "", "grid");
   box.append(grid);
-  const host = input(grid, "TLS hostname", settings.hostname, "vpn.example.com");
-  const user = input(grid, "Username", settings.username);
-  const password = input(grid, "Password", settings.password);
-  password.type = "password";
-  const upstream = field(grid, "Upstream protocol", options(node("select"),
-    {http2: "HTTP/2", http3: "HTTP/3"}, settings.upstream_protocol ?? "http2"));
-  const addresses = input(box, "Endpoint addresses, one per line", settings.addresses?.join("\n"),
+  const host = input(grid, "TLS hostname (sni)", settings.sni, "vpn.example.com");
+  const key = input(grid, "Device key (64 hex)", settings.device_key);
+  const pin = input(grid, "Certificate pin SHA-256 (optional)", settings.pin_sha256);
+  const transport = field(grid, "Transport", options(node("select"),
+    {auto: "Auto", quic: "QUIC", tcp: "TCP/TLS"}, settings.transport ?? "auto"));
+  const addresses = input(box, "Server addresses, one per line", settings.addresses?.join("\n"),
     "vpn.example.com:443", true);
   addresses.rows = 2;
-  const certificate = input(box, "Endpoint certificate (optional PEM)", settings.certificate, "", true);
-  return () => mode.value === "fields" ? {endpoint: {
-    ...settings, hostname: host.value.trim(), username: user.value.trim(), password: password.value,
-    upstream_protocol: upstream.value, addresses: addresses.value.split("\n").map((line) => line.trim()).filter(Boolean),
-    certificate: certificate.value.trim()
-  }} : {config: ""};
+  return () => {
+    if (mode.value !== "fields") return {config: ""};
+    const endpoint = {
+      addresses: addresses.value.split("\n").map((line) => line.trim()).filter(Boolean),
+      sni: host.value.trim(), device_key: key.value.trim(), transport: transport.value,
+      stealth: settings.stealth ?? true, padding: settings.padding ?? true
+    };
+    if (pin.value.trim()) endpoint.pin_sha256 = pin.value.trim();
+    return {endpoint};
+  };
 }
 
 function typedForm(box, outbound) {

@@ -26,7 +26,7 @@ smoke() {
 }
 snapshot() {
     sudo sha256sum /var/lib/saturn/panel.json /var/lib/saturn/routing.json \
-        /var/lib/saturn/geo/geosite.dat /etc/saturn/{vpn,hosts,credentials}.toml \
+        /var/lib/saturn/geo/geosite.dat /etc/saturn/{vpn,hosts,credentials,server,devices}.toml \
         /etc/systemd/system/saturn.service /etc/systemd/system/saturn-endpoint.service
 }
 install_panel --no-auto-node
@@ -120,10 +120,14 @@ assert "saturn://" in submit("/export", page, username="smoke", address="127.0.0
 exported = submit("/export", page, username="smoke", address="127.0.0.1:17443", format="toml")
 config_text = html.unescape(re.search(r'<textarea id="export-value"[^>]*>(.*?)</textarea>', exported, re.S)[1])
 endpoint = tomllib.loads(config_text)
-assert endpoint["hostname"] == "smoke.example"
-assert endpoint["username"] == "smoke" and endpoint["password"]
-assert endpoint.get("skip_verification", False) is False
-assert "-----BEGIN CERTIFICATE-----" in endpoint["certificate"]
+server_config = endpoint["server"]
+assert server_config["sni"] == "smoke.example"
+assert server_config["addresses"] == ["127.0.0.1:17443"]
+assert server_config["transport"] == "auto" and server_config["stealth"] is True
+assert re.fullmatch(r"[0-9a-f]{64}", server_config["device_key"])
+assert re.fullmatch(r"[0-9a-f]{64}", server_config["pin_sha256"])
+assert "-----BEGIN CERTIFICATE-----" not in config_text
+initial_device_key = server_config["device_key"]
 assert "Set up Saturn" not in get("/endpoint")
 assert "Not configured" not in get("/")
 routing_page = get("/routing")
@@ -167,14 +171,20 @@ with client.open(f"{base}/backups/{archive}", timeout=15) as download:
 new_password = "smoke-client-rotated"
 updated = submit("/clients", backup, operation="rotate", username="smoke", password=new_password)
 assert "Clients updated." in updated
-assert new_password in submit("/export", updated, username="smoke", address="127.0.0.1:17443", format="toml")
+rotated_export = submit("/export", updated, username="smoke", address="127.0.0.1:17443", format="toml")
+rotated = tomllib.loads(html.unescape(re.search(r'<textarea id="export-value"[^>]*>(.*?)</textarea>', rotated_export, re.S)[1]))
+assert new_password not in rotated_export
+assert rotated["server"]["device_key"] != initial_device_key
 page = submit("/backups", get("/backups"), operation="restore", name=archive, current_password="incorrect")
 assert "Enter your current administrator password." in page
 page = submit("/backups", page, operation="restore", name=archive, current_password=password)
 assert "Backup restored." in page
 assert subprocess.check_output(["sudo", "-u", "saturn", "cat", cert]) == b"archived certificate\n"
 subprocess.run(["sudo", "-u", "saturn", "test", "-L", cert], check=True)
-assert new_password not in submit("/export", page, username="smoke", address="127.0.0.1:17443", format="toml")
+restored_export = submit("/export", page, username="smoke", address="127.0.0.1:17443", format="toml")
+restored = tomllib.loads(html.unescape(re.search(r'<textarea id="export-value"[^>]*>(.*?)</textarea>', restored_export, re.S)[1]))
+assert restored["server"]["device_key"] == initial_device_key
+assert new_password not in restored_export
 assert "saturn://" in submit("/export", page, username="smoke", address="127.0.0.1:17443", format="deeplink")
 endpoint = get("/endpoint")
 fields = {"bind": "127.0.0.1", "port": "17443", "http1": "on", "http2": "on", "ipv6_available": "on",
@@ -260,9 +270,9 @@ with tempfile.TemporaryDirectory(dir=Path(sys.argv[1]).parent, prefix="cascade-"
     root = Path(directory)
     for filename in ("endpoint-cert.pem", "endpoint-key.pem"):
         (root / filename).write_bytes(subprocess.check_output(["sudo", "-u", "saturn", "cat", "/etc/saturn/" + filename]))
-    remote = tomllib.loads(config_text)
-    (root / "credentials.toml").write_text(
-        f'[[client]]\nusername = {json.dumps(remote["username"])}\npassword = {json.dumps(remote["password"])}\n')
+    remote = dict(tomllib.loads(config_text)["server"])
+    (root / "credentials.toml").write_bytes(
+        subprocess.check_output(["sudo", "cat", "/etc/saturn/credentials.toml"]))
     (root / "hosts.toml").write_text(
         f'[[main_hosts]]\nhostname = "smoke.example"\ncert_chain_path = {json.dumps(str(root / "endpoint-cert.pem"))}\n'
         f'private_key_path = {json.dumps(str(root / "endpoint-key.pem"))}\n')
@@ -375,7 +385,7 @@ printf -v next_version '%s.%02d' "${version%.*}" $((10#$patch_version + 1))
 printf -v broken_version '%s.%02d' "${version%.*}" $((10#$patch_version + 2))
 echo "$next_version" >"$work/source/VERSION"
 install_panel
-grep -Eq '^Configuration backup: st-.+\.zip$' "$work/install.log"
+grep -Eq '^Configuration backup: saturn-.+\.zip$' "$work/install.log"
 test "$(saturn version)" = "$next_version"
 smoke
 sudo systemctl is-active --quiet saturn-endpoint.service

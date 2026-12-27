@@ -39,17 +39,38 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config["routing"]["rules"], [{**rule, "type": "field"} for rule in rules])
 
     def test_structured_cascade_compiles_to_native_client_and_socks_outbound(self):
-        remote = {"hostname": "vpn.example.com", "addresses": ["vpn.example.com:443"],
-                  "username": "client", "password": "secret", "upstream_protocol": "http3"}
+        remote = {"sni": "vpn.example.com", "addresses": ["vpn.example.com:443"],
+                  "device_key": "ab" * 32, "pin_sha256": "CD" * 32, "transport": "tcp"}
         spec = {**DEFAULT_ROUTING, "outbounds": [{"tag": "vpn", "protocol": "saturn", "endpoint": remote}]}
         xray, cascades = compile_routing(spec)
         client = tomlkit.parse(cascades[FIRST_CASCADE_PORT])
-        self.assertEqual(client["endpoint"], {**remote, "tls_profile": "chrome"})
-        self.assertEqual(client["listener"]["socks"]["address"], f"127.0.0.1:{FIRST_CASCADE_PORT}")
+        self.assertEqual(client["server"]["addresses"], ["vpn.example.com:443"])
+        self.assertEqual(client["server"]["sni"], "vpn.example.com")
+        self.assertEqual(client["server"]["device_key"], "ab" * 32)
+        self.assertEqual(client["server"]["pin_sha256"], "cd" * 32)
+        self.assertEqual(client["server"]["transport"], "tcp")
+        self.assertTrue(client["server"]["stealth"] and client["server"]["padding"])
+        self.assertEqual(client["listener"]["socks"]["listen"], f"127.0.0.1:{FIRST_CASCADE_PORT}")
+        self.assertTrue(client["listener"]["socks"]["enabled"])
         self.assertEqual(xray["outbounds"][-1]["settings"]["servers"][0]["port"], FIRST_CASCADE_PORT)
         remote["addresses"] = "not-an-array"
-        with self.assertRaisesRegex(ValueError, "provide hostname"):
+        with self.assertRaisesRegex(ValueError, "provide Saturn server addresses"):
             compile_routing(spec)
+
+    def test_cascade_accepts_full_saturn_client_toml(self):
+        raw = (f'[server]\naddresses = ["198.51.100.10:443"]\nsni = "edge.example"\n'
+               f'device_key = "{"cd" * 32}"\n\n[listener.tun]\nenabled = true\n')
+        spec = {**DEFAULT_ROUTING,
+                "outbounds": [{"tag": "cascade", "protocol": "saturn", "config": raw}]}
+        _, cascades = compile_routing(spec)
+        client = tomlkit.parse(cascades[FIRST_CASCADE_PORT])
+        self.assertEqual(client["server"]["addresses"], ["198.51.100.10:443"])
+        self.assertEqual(client["listener"]["socks"]["listen"], f"127.0.0.1:{FIRST_CASCADE_PORT}")
+        self.assertNotIn("tun", client["listener"])
+        bad = {**DEFAULT_ROUTING, "outbounds": [{"tag": "cascade", "protocol": "saturn",
+                                                  "endpoint": {"addresses": ["198.51.100.10:443"], "sni": "x"}}]}
+        with self.assertRaisesRegex(ValueError, "device_key or enroll_grant"):
+            compile_routing(bad)
 
     def test_acme_challenges_are_available_without_panel_login(self):
         directory = acme.webroot() / ".well-known" / "acme-challenge"

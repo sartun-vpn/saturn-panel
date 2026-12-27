@@ -4,7 +4,7 @@ Versions are named by publication date: YY.MM.DD.
 
 ## 26.12.27
 
-- Run on native Saturn v1.0: the panel generates and validates `server.toml`/`devices.toml`, checks `saturn-server check-config` and loopback `/health`, and ships Saturn Endpoint and Client v1.0.0 with Xray 26.11.9.
+- Run on native Saturn v1.0: the panel generates and validates `server.toml`/`devices.toml`, checks `saturn-server check-config` and loopback `/health`, and ships Saturn Endpoint and Client v1.0.0 with Xray 26.11.9. Routing Saturn cascades now emit native Saturn Client v1.0 configs (`[server]` with `sni`, `device_key`, `pin_sha256`, and `[listener.socks]`), and the editor accepts v1 exports.
 - One-command install starts the panel, creates the first node and the `owner` client, and prints the connection details: in HTTPS `--domain` mode it mints a stable invite link, while HTTP mode prints a direct `saturn://v1` link. `/root/saturn-signin.txt` stores the full result with `0600` permissions.
 - Add stable revocable invite/subscription links `https://<host>/s/<token>`: browsers get an invitation page with an `Open in Saturn` deep link, QR code and copy button; Saturn clients and `curl` receive the JSON SubscriptionDocument v1. Tokens are stored only as SHA-256 digests, never logged or audited, survive address/port/certificate/password changes, return `403` for disabled clients, `404` after delete/revoke and a new token on the next export.
 - Include `/var/lib/saturn/subscriptions.json` in client backup archives and validate it on restore, so restoring a backup keeps existing stable invite links working.

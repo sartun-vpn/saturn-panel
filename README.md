@@ -166,7 +166,7 @@ The installer stops if it finds an unmanaged `saturn.service`. To migrate an exi
 ## Routing and cascades
 
 1. Add an outbound. The built-in `direct` (Freedom) and `block` (Blackhole) outbounds are available immediately. The editor supports HTTP, SOCKS5, VLESS, VMess, Trojan, Shadowsocks, and Saturn. For VLESS, VMess, Trojan, and Shadowsocks, it also exposes TCP, WebSocket, gRPC, and XHTTP transport options and TLS or REALITY fields. Choose a combination supported by the remote server and validate it with Xray. Use JSON for configurations outside the form.
-2. For a Saturn cascade, enter the remote addresses, TLS hostname, and client credentials. You can also paste an endpoint export or a full Saturn Client TOML configuration. saturn starts a separate local SOCKS5 listener for each cascade.
+2. For a Saturn cascade, enter the remote addresses, TLS SNI, and device key (with an optional certificate pin SHA-256). You can also paste the `[server]` TOML export or a full Saturn Client v1.0 TOML configuration. saturn-client starts a separate local SOCKS5 listener for each cascade.
 3. Add rules in evaluation order. The first match selects the outbound. Set a default outbound for the remaining traffic. All specified fields in a rule must match.
 4. Enable routing. Saturn sends traffic to Xray through a local SOCKS5 listener. Disabling routing restores the previous `forward_protocol`.
 

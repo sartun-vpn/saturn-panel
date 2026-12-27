@@ -131,7 +131,8 @@ function destinationText(outbound) {
   const kind = outbound.protocol;
   if (kind === "freedom" || kind === "blackhole") return "—";
   if (kind === "saturn") {
-    return outbound.endpoint?.hostname || (typeof outbound.config === "string" ? "Imported TOML" : "—");
+    return outbound.endpoint?.sni || outbound.endpoint?.addresses?.[0]
+      || (typeof outbound.config === "string" ? "Imported TOML" : "-");
   }
   const servers = outbound.settings?.servers;
   if (Array.isArray(servers) && servers.length) {
