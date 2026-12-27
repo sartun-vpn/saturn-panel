@@ -29,7 +29,22 @@ jobs:
           go vet ./...
           go test -race ./...
           bash scripts/build-release.sh "$RUNNER_TEMP/saturn"
+      - name: Download Saturn Endpoint and Client v1.0.0
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/saturn-bin"
+          curl -fsSL -o "$RUNNER_TEMP/saturn.tar.gz" \
+            "https://github.com/sartun-vpn/saturn/releases/download/v1.0.0/saturn-linux-x86_64-v1.0.0.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/SHA256SUMS.txt" \
+            "https://github.com/sartun-vpn/saturn/releases/download/v1.0.0/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP" && grep 'saturn-linux-x86_64-v1.0.0.tar.gz' SHA256SUMS.txt | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/saturn.tar.gz" -C "$RUNNER_TEMP/saturn-bin"
+          chmod +x "$RUNNER_TEMP/saturn-bin/saturn-server" "$RUNNER_TEMP/saturn-bin/saturn-client"
+          "$RUNNER_TEMP/saturn-bin/saturn-server" --version
+
       - name: Exercise real Saturn traffic and revocation
+        env:
+          SATURN_BIN_DIR: ${{ runner.temp }}/saturn-bin
         run: bash scripts/test-native.sh
       - name: Install and reinstall on systemd
         run: |

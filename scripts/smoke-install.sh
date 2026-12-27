@@ -29,7 +29,7 @@ snapshot() {
         /var/lib/saturn/geo/geosite.dat /etc/saturn/{vpn,hosts,credentials}.toml \
         /etc/systemd/system/saturn.service /etc/systemd/system/saturn-endpoint.service
 }
-install_panel
+install_panel --no-auto-node
 grep -Fq 'No domain given: installing the panel on port 8080 over HTTP.' "$work/install.log"
 grep -Eq '^ Open in a browser:  http://[0-9a-fA-F.:]+:8080/saturn/$' "$work/install.log"
 grep -Eq '^SATURN_BIND=0\.0\.0\.0$' /etc/default/saturn
@@ -214,8 +214,8 @@ with socket.socket() as reservation:
     reservation.bind(("127.0.0.1", 0))
     socks_port = reservation.getsockname()[1]
 config_file = Path(sys.argv[1]).with_name("smoke-client.toml")
-config_file.write_text(f'vpn_mode = "general"\n[listener.socks]\naddress = "127.0.0.1:{socks_port}"\n'
-                       f'[endpoint]\n{config_text}', encoding="utf-8")
+config_file.write_text(config_text + f'\n[listener.socks]\nenabled = true\nlisten = "127.0.0.1:{socks_port}"\n',
+                       encoding="utf-8")
 def wait_listener(port, process):
     deadline = time.monotonic() + 20
     while True:
@@ -242,7 +242,7 @@ def exercise_vpn():
     with http.server.HTTPServer(("127.0.0.1", 0), TestOrigin) as origin:
         thread = threading.Thread(target=origin.serve_forever, daemon=True)
         thread.start()
-        process = subprocess.Popen(["/opt/saturn/saturn_client", "--config", str(config_file)],
+        process = subprocess.Popen(["/opt/saturn/saturn-client", "--config", str(config_file)],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             wait_listener(socks_port, process)
@@ -272,7 +272,11 @@ with tempfile.TemporaryDirectory(dir=Path(sys.argv[1]).parent, prefix="cascade-"
     (root / "vpn.toml").write_text(
         f'listen_address = "127.0.0.1:{remote_port}"\ncredentials_file = {json.dumps(str(root / "credentials.toml"))}\n'
         'allow_private_network_connections = true\n[listen_protocols.http2]\n')
-    upstream = subprocess.Popen(["/opt/saturn/saturn_endpoint", str(root / "vpn.toml"), str(root / "hosts.toml")],
+    (root / "state").mkdir()
+    subprocess.run(["/opt/saturn/venv/bin/python", "-c", "import backend as b; b.sync_saturn_configs()"],
+                   cwd="/opt/saturn", check=True,
+                   env={**os.environ, "SATURN_CONFIG": str(root), "SATURN_STATE": str(root / "state")})
+    upstream = subprocess.Popen(["/opt/saturn/saturn-server", "--config", str(root / "server.toml")],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_listener(remote_port, upstream)

@@ -1,4 +1,6 @@
 """Pure-Python stdlib RFC 8032 Ed25519 key generation and certificate fingerprint helpers."""
+from __future__ import annotations
+
 import base64
 import hashlib
 import os

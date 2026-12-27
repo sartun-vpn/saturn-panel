@@ -82,6 +82,7 @@ def sources(selected):
         include(credentials, b.CONFIG, "config")
         profiles = b.STATE / "clients.json"
         include(profiles, b.STATE, "state")
+        include(b.STATE / "subscriptions.json", b.STATE, "state")
         for path in json.loads(b.read(profiles, "{}")):
             include(b.managed_path(path, "credentials.toml"), b.CONFIG, "config")
     if "routing" in selected:
@@ -486,10 +487,23 @@ def validate_restore(changes, components, current, client_address=None):
             raise ValueError("The archive contains invalid TLS history.")
     if "clients" in components:
         allowed.update((credentials, profiles))
+        subscriptions_store = b.STATE / "subscriptions.json"
+        allowed.add(subscriptions_store)
         changes.setdefault(profiles, "{}")
         data = json.loads(read(profiles, "{}"))
         if not isinstance(data, dict) or any(not isinstance(profile, dict) for profile in data.values()):
             raise ValueError("The archive contains invalid client profiles.")
+        if subscriptions_store in changes:
+            records = json.loads(read(subscriptions_store, "{}"))
+            secret = records.get("secret", "") if isinstance(records, dict) else None
+            clients = records.get("clients", {}) if isinstance(records, dict) else None
+            if (not isinstance(clients, dict)
+                    or (secret and (not isinstance(secret, str) or not re.fullmatch(r"[0-9a-f]{64}", secret)))
+                    or any(not isinstance(record, dict) or (record.get("token_hash") and
+                            (not isinstance(record["token_hash"], str) or
+                             not re.fullmatch(r"[0-9a-f]{64}", record["token_hash"])))
+                           for record in clients.values())):
+                raise ValueError("The archive contains an invalid subscription store.")
         allowed.update(b.managed_path(path, "credentials.toml") for path in data)
     if changes.keys() - allowed:
         raise ValueError("The archive includes files outside its selected components or references a different Endpoint configuration.")

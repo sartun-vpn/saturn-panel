@@ -221,9 +221,6 @@
       {% call setting('Log file', 'Defaults to the systemd journal.') %}
       <input name="logfile" value="{{ launch.get('logfile', '') }}" placeholder="Systemd journal" aria-label="Log file">
       {% endcall %}
-      {% call setting('Sentry DSN', 'Optional crash reporting endpoint.') %}
-      <input name="sentry_dsn" value="{{ launch.get('sentry_dsn', '') }}" spellcheck="false" aria-label="Sentry DSN">
-      {% endcall %}
     </div>
     <div class="actions separate">
       <button class="primary">Save startup options</button>

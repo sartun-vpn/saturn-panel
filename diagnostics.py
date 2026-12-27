@@ -55,10 +55,18 @@ def check():
     run("Panel listener", lambda: port_available(f"{bind}:{port}"))
     run("Free space for panel data", lambda: f"{shutil.disk_usage(b.STATE).free / 1073741824:.2f} GiB available.")
     for label, path in (("Saturn binary", b.ENDPOINT), ("Xray binary", b.XRAY),
-                        ("Cascade client binary", Path(b.XRAY).parent.parent / "saturn_client")):
+                        ("Cascade client binary", Path(b.XRAY).parent.parent / "saturn-client")):
         run(label, lambda path=path: executable(path))
     if b.VPN.is_file() and b.HOSTS.is_file():
         run("Endpoint service", lambda: running(b.ENDPOINT_UNIT))
+
+        def check_health():
+            result = b.endpoint_health(timeout=2.0)
+            if result is None:
+                raise ValueError("Enable the loopback metrics listener to check the endpoint admin API.")
+            return f"Endpoint admin API /health is reachable (version {result.get('version', 'unknown')})."
+
+        run("Endpoint health API", check_health)
 
         def check_configuration():
             vpn = tomlkit.parse(b.read(b.VPN))

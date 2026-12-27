@@ -75,7 +75,7 @@ with sync_playwright() as playwright:
     expect(page.get_by_text("TLS hosts updated.")).to_be_visible()
     expect(page.get_by_text("browser.example", exact=False).first).to_be_visible()
     add_host = page.locator("section").filter(has=page.get_by_role("heading", name="Add TLS host"))
-    add_host.get_by_label("Hostname").fill("smoke.example")
+    add_host.get_by_label("Hostname").fill("browser.example")
     add_host.get_by_label("Purpose").select_option("ping_hosts")
     add_host.get_by_role("button", name="Add host").click()
     expect(page.get_by_text("This hostname already exists in another TLS host entry.")).to_be_visible()

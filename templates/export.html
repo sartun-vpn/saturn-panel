@@ -1,9 +1,64 @@
 {% extends "base.html" %}
 {% block title %}Connection export{% endblock %}
 {% block content %}
-{{ heading('Connection for ' ~ username, 'TOML configuration' if fmt == 'toml' else 'saturn:// link') }}
+{{ heading('Connection for ' ~ username, 'TOML configuration' if fmt == 'toml' else 'Invite link and connection import') }}
 <section class="section stack">
+  {% if fmt == 'toml' %}
   <p class="notice warn">This export contains the client password. Share it through a secure channel.</p>
+  <label>TOML configuration
+    <textarea id="export-value" class="code" rows="14" readonly spellcheck="false">{{ content }}</textarea>
+  </label>
+  <div class="actions">
+    <button class="primary" type="button" data-copy="export-value">Copy</button>
+    <button type="button" data-download="export-value" data-filename="endpoint.toml">Download</button>
+    <a class="button" href="{{ url_for('index') }}">Back to clients</a>
+  </div>
+  {% else %}
+  {% if warning %}<p class="notice warn" role="status">{{ warning }}</p>{% endif %}
+  {% if share_url %}
+  <p class="notice">Anyone with this invite link can connect as <strong>{{ username }}</strong>. Share it through a secure channel; revoke it here at any time.</p>
+  <div class="stack" id="invite-link-section">
+    <h3>Invite link</h3>
+    <label>Share link (stable and revocable)
+      <textarea id="invite-value" class="code" rows="2" readonly spellcheck="false">{{ share_url }}</textarea>
+    </label>
+    <div class="actions">
+      <a class="button primary" href="{{ deep_link }}">Open in Saturn</a>
+      <button type="button" data-copy="invite-value">Copy invite link</button>
+      <button type="button" data-download="invite-value" data-filename="saturn-invite.txt">Download</button>
+      <form method="post" action="{{ url_for('revoke_link') }}" data-confirm="Revoke this invite link? Existing copies stop working and the next export creates a new link.">
+        {{ token() }}<input type="hidden" name="username" value="{{ username }}">
+        <button class="danger">Revoke link</button>
+      </form>
+    </div>
+    <label>Client app deep link
+      <textarea id="invite-deep-link" class="code" rows="2" readonly spellcheck="false">{{ deep_link }}</textarea>
+    </label>
+    {% if qr_svg %}
+    <details class="flat" open>
+      <summary>QR code for the Saturn app</summary>
+      <div class="details-body">
+        <figure class="connection-qr" aria-label="QR code containing the Saturn deep link">{{ qr_svg|safe }}</figure>
+      </div>
+    </details>
+    {% endif %}
+  </div>
+  <p class="subtle">The invite link stays the same when the server address, port, certificate, or client password changes: the app receives the update from the link.</p>
+  <details class="flat">
+    <summary>Direct link (legacy fallback)</summary>
+    <div class="details-body stack">
+      <p class="notice warn">This link embeds the client's private device key. Prefer the invite link; a direct link can only be revoked by rotating the client password.</p>
+      <label>Direct saturn:// link
+        <textarea id="export-value" class="code" rows="4" readonly spellcheck="false">{{ content }}</textarea>
+      </label>
+      <div class="actions">
+        <button type="button" data-copy="export-value">Copy direct link</button>
+        <button type="button" data-download="export-value" data-filename="saturn.txt">Download</button>
+      </div>
+    </div>
+  </details>
+  {% else %}
+  <p class="notice warn">This export contains the client's private device key. Share it through a secure channel.</p>
   {% if qr_svg %}
   <details class="flat">
     <summary>Show connection QR code</summary>
@@ -11,16 +66,16 @@
       <figure class="connection-qr" aria-label="QR code containing the connection link">{{ qr_svg|safe }}</figure>
     </div>
   </details>
-  {% elif fmt == 'deeplink' %}
-  <p class="subtle">This connection link is too long for a QR code. Copy or download it below.</p>
   {% endif %}
-  <label>{{ 'TOML configuration' if fmt == 'toml' else 'saturn:// link' }}
-    <textarea id="export-value" class="code" rows="{{ 14 if fmt == 'toml' else 4 }}" readonly spellcheck="false">{{ content }}</textarea>
+  <label>Direct saturn:// link
+    <textarea id="export-value" class="code" rows="4" readonly spellcheck="false">{{ content }}</textarea>
   </label>
   <div class="actions">
     <button class="primary" type="button" data-copy="export-value">Copy</button>
-    <button type="button" data-download="export-value" data-filename="{{ 'endpoint.toml' if fmt == 'toml' else 'saturn.txt' }}">Download</button>
-    <a class="button" href="{{ url_for('index') }}">Back to clients</a>
+    <button type="button" data-download="export-value" data-filename="saturn.txt">Download</button>
   </div>
+  {% endif %}
+  <div class="actions separate"><a class="button" href="{{ url_for('index') }}">Back to clients</a></div>
+  {% endif %}
 </section>
 {% endblock %}

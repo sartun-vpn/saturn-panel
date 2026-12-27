@@ -2,6 +2,15 @@
 
 Versions are named by publication date: YY.MM.DD.
 
+## 26.12.27
+
+- Run on native Saturn v1.0: the panel generates and validates `server.toml`/`devices.toml`, checks `saturn-server check-config` and loopback `/health`, and ships Saturn Endpoint and Client v1.0.0 with Xray 26.11.9.
+- One-command install starts the panel, creates the first node and the `owner` client, and prints the connection details: in HTTPS `--domain` mode it mints a stable invite link, while HTTP mode prints a direct `saturn://v1` link. `/root/saturn-signin.txt` stores the full result with `0600` permissions.
+- Add stable revocable invite/subscription links `https://<host>/s/<token>`: browsers get an invitation page with an `Open in Saturn` deep link, QR code and copy button; Saturn clients and `curl` receive the JSON SubscriptionDocument v1. Tokens are stored only as SHA-256 digests, never logged or audited, survive address/port/certificate/password changes, return `403` for disabled clients, `404` after delete/revoke and a new token on the next export.
+- Include `/var/lib/saturn/subscriptions.json` in client backup archives and validate it on restore, so restoring a backup keeps existing stable invite links working.
+- Include `ed25519_util.py` in the pre-update snapshot helper so updating an existing installation creates its configuration backup and completes instead of failing with `ModuleNotFoundError`.
+- Rework Go `saturn-server-panel` for one-command fresh installs and verified updates: public HTTPS URL setting, Share link actions and API, client-management tokens, invitation page, subscription JSON, rollback on failed startup, safe uninstall cleanup and updated smoke/install scripts.
+
 ## 26.12.24
 
 - Security: restrict `--logfile` startup option to `/var/lib/saturn/logs`, add HSTS headers in HTTPS mode, fix `/root/saturn-signin.txt` creation umask, remove unneeded `saturn.service` sudoers entries, and bound post-auth `current_password` checks.

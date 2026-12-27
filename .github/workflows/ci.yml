@@ -28,6 +28,7 @@ jobs:
           bash -n install.sh
           bash -n scripts/package.sh
           bash -n scripts/smoke-install.sh
+          bash -n scripts/smoke-bootstrap.sh
           bash -n scripts/smoke-https.sh
           bash -n saturn-server-panel/scripts/build-release.sh
           bash -n saturn-server-panel/scripts/install.sh
@@ -39,6 +40,15 @@ jobs:
           node --check static/logs.js
           node --check saturn-server-panel/web/panel.js
           git show --format= --check HEAD
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/package.sh
+      - run: bash scripts/smoke-bootstrap.sh
   install:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

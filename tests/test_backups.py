@@ -64,6 +64,27 @@ class BackupsTest(unittest.TestCase):
             backups.restore(archive, {})
         self.assertEqual(geo.read_bytes(), b"original geodata")
 
+    def test_backup_and_restore_keeps_subscription_store(self):
+        store = {"version": 1, "secret": "a" * 64, "clients": {
+            "alice": {"id": "b" * 32, "generation": 2, "token_hash": "c" * 64,
+                      "created_at": "2026-12-27T00:00:00+00:00", "revoked_at": ""}}}
+        (self.state / "subscriptions.json").write_text(json.dumps(store), encoding="utf-8")
+        b.VPN.write_text('credentials_file = "access.toml"\n', encoding="utf-8")
+        name = backups.create(["clients"], "0.1.0")
+        with ZipFile(backups.archive_path(name)) as archive:
+            self.assertEqual(json.loads(archive.read("state/subscriptions.json")), store)
+        (self.state / "subscriptions.json").unlink()
+        with patch.object(b, "service_state", return_value="inactive"):
+            backups.restore(name, {})
+        self.assertEqual(json.loads((self.state / "subscriptions.json").read_text(encoding="utf-8")), store)
+
+    def test_restore_rejects_invalid_subscription_store(self):
+        b.VPN.write_text('credentials_file = "access.toml"\n', encoding="utf-8")
+        (self.state / "subscriptions.json").write_text(json.dumps({"secret": "bad", "clients": {"alice": {"token_hash": "xyz"}}}), encoding="utf-8")
+        name = backups.create(["clients"], "0.1.0")
+        with self.assertRaisesRegex(ValueError, "invalid subscription store"):
+            backups.restore(name, {})
+
     def test_endpoint_backup_contains_certbot_configuration(self):
         b.VPN.write_text('listen_address = "127.0.0.1:443"\n', encoding="utf-8")
         directory = self.state / "acme" / "config" / "renewal"

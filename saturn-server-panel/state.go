@@ -25,6 +25,8 @@ type state struct {
 	TOTPLast      int64
 	BackupHours   int
 	NextBackup    time.Time
+	PublicURL     string `json:",omitempty"`
+	ShareSecret   []byte `json:",omitempty"`
 	Audit         []auditEvent
 	Tokens        []apiToken
 	Login         string
@@ -270,7 +272,10 @@ func (p *panel) moveClient(from, to, clientIndex int) error {
 	ids := [2]int{from, to}
 	source, target := &data.Inbounds[from], &data.Inbounds[to]
 	data.audit("inbound.client_moved", source.ID+" → "+target.ID)
-	c := source.Clients[clientIndex]
+	c, detachedShare := clearClientShareForMove(source.Clients[clientIndex])
+	if detachedShare {
+		data.audit("inbound.client_share_revoked", source.ID+"/"+c.Login)
+	}
 	for _, existing := range target.Clients {
 		if existing.Login == c.Login {
 			return errors.New("destination already uses the client's login")

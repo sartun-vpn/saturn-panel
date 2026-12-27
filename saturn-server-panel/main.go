@@ -284,6 +284,9 @@ type page struct {
 	Audit        []auditEvent
 	Tokens       []apiToken
 	IssuedToken  string
+	PublicURL    string
+	ShareURL     string
+	ShareClient  string
 	QuotaReached map[string]bool
 	View         string
 	CSRF         string
@@ -326,11 +329,18 @@ func (p *panel) handler() http.Handler {
 			p.serveAPI(w, r)
 			return
 		}
-		if r.Method != "GET" && r.Method != "POST" {
+		sharePath := r.URL.Path == "/s" || strings.HasPrefix(r.URL.Path, "/s/")
+		if sharePath && r.Method != "GET" && r.Method != "HEAD" {
+			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
-		if r.Method == "GET" && (r.URL.Path == "/web/panel.css" || r.URL.Path == "/web/panel.js" || r.URL.Path == "/web/favicon.svg") {
+		if !sharePath && r.Method != "GET" && r.Method != "POST" {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		if r.Method == "GET" && (r.URL.Path == "/web/panel.css" || r.URL.Path == "/web/panel.js" || r.URL.Path == "/web/favicon.svg" ||
+			r.URL.Path == "/web/invite.css" || r.URL.Path == "/web/invite.js") {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFileFS(w, r, assets, strings.TrimPrefix(r.URL.Path, "/"))
 			return
@@ -347,6 +357,10 @@ func (p *panel) handler() http.Handler {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if sharePath {
+			p.serveShare(w, r)
+			return
+		}
 		if r.URL.Path == "/client" || strings.HasPrefix(r.URL.Path, "/client/") {
 			p.clientPortal(w, r)
 			return
@@ -394,7 +408,7 @@ func (p *panel) handler() http.Handler {
 			case "/inbounds/metrics":
 				p.inboundMetrics(w, r)
 			case "/settings":
-				render(w, 200, page{View: "settings", CSRF: s.csrf, Tokens: p.data.Tokens})
+				p.renderSettings(w, s, 200, "", "")
 			case "/settings/totp":
 				p.totpSettings(w, r, s)
 			case "/settings/allowlist":
@@ -415,6 +429,8 @@ func (p *panel) handler() http.Handler {
 			p.editOutbound(w, r, s)
 		case "/settings/allowlist":
 			p.editAllowlist(w, r, s)
+		case "/settings/public-url":
+			p.editPublicURL(w, r, s)
 		case "/settings/totp/start", "/settings/totp/enable", "/settings/totp/disable":
 			p.totpSettings(w, r, s)
 		case "/backups", "/backups/verify", "/backups/delete", "/backups/import", "/backups/schedule", "/backups/restore":
@@ -427,6 +443,10 @@ func (p *panel) handler() http.Handler {
 			delete(p.sessions, cookie.Value)
 			http.SetCookie(w, &http.Cookie{Name: "saturn_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
+		case "/clients/share-link":
+			p.shareClientLinkUI(w, r, s)
+		case "/clients/share-link/revoke":
+			p.revokeClientShareUI(w, r, s)
 		case "/inbounds", "/inbounds/edit", "/inbounds/delete", "/inbounds/status", "/clients", "/clients/status", "/clients/bulk-status", "/clients/bulk-create", "/clients/rename", "/clients/rotate", "/clients/copy", "/clients/move", "/clients/expiry", "/clients/quota", "/clients/max-http2", "/clients/reset-usage", "/clients/link":
 			p.edit(w, r, s)
 		default:
@@ -536,8 +556,8 @@ func allowAttempt(attempts map[string]attempt, key string, now time.Time) bool {
 	return true
 }
 
-func (p *panel) page(w http.ResponseWriter, s session, view, message string, status int) {
-	data := page{View: view, CSRF: s.csrf, Error: message, Now: time.Now(), QuotaReached: map[string]bool{}}
+func (p *panel) pageData(s session, view, message string) page {
+	data := page{View: view, CSRF: s.csrf, Error: message, Now: time.Now(), QuotaReached: map[string]bool{}, PublicURL: p.data.PublicURL}
 	data.Outbounds = p.data.Outbounds
 	if view == "overview" {
 		data.Host = p.hostLatest
@@ -551,7 +571,11 @@ func (p *panel) page(w http.ResponseWriter, s session, view, message string, sta
 		e := p.endpoints[i.ID]
 		data.Rows = append(data.Rows, inboundRow{i, e != nil && e.running()})
 	}
-	render(w, status, data)
+	return data
+}
+
+func (p *panel) page(w http.ResponseWriter, s session, view, message string, status int) {
+	render(w, status, p.pageData(s, view, message))
 }
 
 func (p *panel) edit(w http.ResponseWriter, r *http.Request, s session) {
@@ -750,18 +774,16 @@ func (p *panel) edit(w http.ResponseWriter, r *http.Request, s session) {
 						http.Redirect(w, r, "/inbounds#"+target.ID, http.StatusSeeOther)
 						return
 					}
-					fresh := newClient(c.Name)
+					copied := cloneClientForCopy(c)
 					for _, i := range p.data.Inbounds {
 						for _, existing := range i.Clients {
-							if existing.Login == fresh.Login {
+							if existing.Login == copied.Login {
 								fail("Generated login conflicts with an existing client. Try again.", 409)
 								return
 							}
 						}
 					}
-					c.Login, c.Password = fresh.Login, fresh.Password
-					c.Tags = slices.Clone(c.Tags)
-					target.Clients = append(slices.Clone(target.Clients), c)
+					target.Clients = append(slices.Clone(target.Clients), copied)
 					if err := p.apply(targetIndex, target); err != nil {
 						log.Printf("copy client to Inbound %s: %v", target.ID, err)
 						fail("Could not apply the copy to the destination Inbound.", 409)

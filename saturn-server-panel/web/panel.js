@@ -85,3 +85,22 @@ for (const form of document.querySelectorAll("form[data-copy]")) {
     }
   });
 }
+
+for (const button of document.querySelectorAll("button[data-copy-target]")) {
+  button.addEventListener("click", async () => {
+    const input = document.getElementById(button.dataset.copyTarget);
+    const status = document.getElementById("status");
+    if (!input || !status) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(input.value);
+      } else {
+        input.select();
+        if (!document.execCommand("copy")) throw new Error("copy failed");
+      }
+      status.textContent = "Share link copied.";
+    } catch {
+      status.textContent = "Could not copy the share link. Select it and copy manually.";
+    }
+  });
+}

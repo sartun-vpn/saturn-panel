@@ -1,6 +1,7 @@
 """Saturn files, native export, and systemd integration."""
 import hashlib
 import json
+from http.client import HTTPConnection, HTTPException
 from ipaddress import ip_address
 import os
 import re
@@ -104,13 +105,90 @@ def service_states(units):
         pass
     return {unit: service_state(unit) for unit in units}
 
-def active_endpoint():
+def endpoint_metrics_address(vpn=None):
+    """Return the configured loopback metrics/admin address, if any."""
+    if vpn is None:
+        try:
+            vpn = tomlkit.parse(read(VPN, ""))
+        except Exception:
+            return None
+    metrics = vpn.get("metrics") if isinstance(vpn, dict) else None
+    address = metrics.get("address") if isinstance(metrics, dict) else None
+    if not isinstance(address, str) or not address.strip():
+        return None
+    return address.strip()
+
+
+def verify_endpoint_config():
+    """Let saturn-server validate the generated server.toml before a restart."""
+    executable = Path(ENDPOINT)
+    if not executable.is_file():
+        return
+    config = CONFIG / SERVER_TOML.name
+    try:
+        output = command([str(executable), "check-config", "--config", str(config)], timeout=15)
+    except RuntimeError as error:
+        raise RuntimeError(f"Saturn rejected the generated configuration: {error}") from error
+    if "ok:" not in output:
+        raise RuntimeError("Saturn did not confirm the generated configuration.")
+
+
+def endpoint_health(vpn=None, timeout=5.0):
+    """Query the endpoint admin API /health. Returns None when metrics are not configured."""
+    address = endpoint_metrics_address(vpn)
+    if not address:
+        return None
+    host, separator, port = address.rpartition(":")
+    if not separator or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise RuntimeError(f"The endpoint metrics address {address!r} is invalid.")
+    host = host.strip("[]")
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    try:
+        ip_address(host)
+    except ValueError as error:
+        raise RuntimeError(f"The endpoint metrics address {address!r} is invalid.") from error
+    deadline = time.monotonic() + timeout
+    problem = "no response"
+    while True:
+        connection = HTTPConnection(host, int(port), timeout=0.5)
+        try:
+            connection.request("GET", "/health", headers={"Connection": "close"})
+            with connection.getresponse() as response:
+                payload = response.read(65537)
+            if response.status == 200 and len(payload) <= 65536:
+                try:
+                    data = json.loads(payload)
+                except ValueError:
+                    data = None
+                if isinstance(data, dict) and data.get("status") == "ok":
+                    return data
+                problem = "unexpected health response"
+            else:
+                problem = f"HTTP {response.status}"
+        except (OSError, HTTPException, ValueError) as error:
+            problem = str(error) or error.__class__.__name__
+        finally:
+            connection.close()
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Saturn Endpoint health check failed at {address}: {problem}.")
+        time.sleep(0.25)
+
+
+def active_endpoint(vpn=None):
     args = [SYSTEMCTL, "show", "-p", "MainPID", "-p", "ActiveState", ENDPOINT_UNIT]
     initial = set(command(args, timeout=3).splitlines())
     if "ActiveState=active" in initial and any(re.fullmatch(r"MainPID=[1-9][0-9]*", item) for item in initial):
         time.sleep(2)
         if initial == set(command(args, timeout=3).splitlines()):
-            return
+            target = vpn
+            if target is None:
+                try:
+                    target = tomlkit.parse(read(VPN, ""))
+                except (OSError, ValueError):
+                    target = {}
+            if target and endpoint_metrics_address(target):
+                return endpoint_health(target)
+            return None
     raise RuntimeError("Saturn Endpoint exited during startup. Check journalctl -u saturn-endpoint.service.")
 
 def managed_path(value, fallback):
@@ -203,6 +281,8 @@ def sync_saturn_configs(vpn=None):
     clients_list = configured_clients(vpn)
 
     CONFIG.mkdir(parents=True, exist_ok=True)
+    devices_path = CONFIG / DEVICES_TOML.name
+    server_path = CONFIG / SERVER_TOML.name
 
     devices_doc = tomlkit.document()
     devices_aot = tomlkit.aot()
@@ -214,14 +294,14 @@ def sync_saturn_configs(vpn=None):
         dev["enabled"] = True
         devices_aot.append(dev)
     devices_doc["devices"] = devices_aot
-    atomic(DEVICES_TOML, tomlkit.dumps(devices_doc))
+    atomic(devices_path, tomlkit.dumps(devices_doc))
 
     listen = str(vpn.get("listen_address") or "0.0.0.0:443")
     server_doc = tomlkit.document()
     server_doc["listen_udp"] = listen
     server_doc["listen_tcp"] = listen
     server_doc["stealth"] = True
-    server_doc["devices_file"] = DEVICES_TOML.name
+    server_doc["devices_file"] = devices_path.name
 
     tls = tomlkit.table()
     tls["sni"] = str(host.get("hostname") or "localhost").strip()
@@ -248,8 +328,8 @@ def sync_saturn_configs(vpn=None):
         metrics_tbl["listen"] = metrics["address"].strip()
         server_doc["metrics"] = metrics_tbl
 
-    atomic(SERVER_TOML, tomlkit.dumps(server_doc))
-    return SERVER_TOML, DEVICES_TOML
+    atomic(server_path, tomlkit.dumps(server_doc))
+    return server_path, devices_path
 
 
 def endpoint_command(options):
@@ -264,8 +344,7 @@ def endpoint_command(options):
         command_line.append(f"--jobs={jobs}")
     if logfile := options.get("logfile"):
         command_line.append(f"--logfile={_validated_logfile(logfile)}")
-    if sentry_dsn := options.get("sentry_dsn"):
-        command_line.append(f"--sentry_dsn={sentry_dsn}")
+    # Legacy "sentry_dsn" values in endpoint.json are ignored: saturn-server v1.0 rejects the flag.
     return command_line
 
 def validate_xray(config):
@@ -327,6 +406,8 @@ def apply_endpoint(changes, vpn):
     was_active = service_state(ENDPOINT_UNIT) == "active"
 
     def restart():
+        sync_saturn_configs()
+        verify_endpoint_config()
         service("restart", ENDPOINT_UNIT)
         active_endpoint()
 
@@ -490,3 +571,55 @@ def export_client(name, form):
     # A successful native TOML export must itself be parseable.
     tomlkit.parse(output)
     return output.strip()
+
+
+def host_pin(host):
+    """SHA-256 fingerprint of the main TLS leaf certificate, or None."""
+    cert_chain = host.get("cert_chain_path") if isinstance(host, dict) else None
+    if isinstance(cert_chain, str) and cert_chain.strip():
+        cert_file = Path(cert_chain.strip())
+        if not cert_file.is_absolute():
+            cert_file = CONFIG / cert_file
+        if cert_file.is_file():
+            try:
+                return ed25519_util.pem_leaf_sha256(cert_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError, UnicodeError):
+                return None
+    return None
+
+
+def public_address(vpn, hosts_doc, configured=""):
+    """Public host:port advertised to clients (configured export address first)."""
+    address = configured.strip() if isinstance(configured, str) else ""
+    if address:
+        host, separator, port = address.rpartition(":")
+        if not separator or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+            raise ValueError("The public export address in Settings must be host:port.")
+        if host.lower() in ("0.0.0.0", "::", "[::]", ""):
+            raise ValueError("Set a public export address in Settings instead of a wildcard address.")
+        return f"{host}:{int(port)}"
+    host = _main_host(hosts_doc)
+    hostname = str(host.get("hostname") or "").strip()
+    listen = str(vpn.get("listen_address") or "").strip()
+    port = listen.rsplit(":", 1)[-1] if ":" in listen else ""
+    if not hostname or not port.isascii() or not port.isdecimal():
+        raise ValueError("Set the public export address in Settings.")
+    return f"{hostname}:{int(port)}"
+
+
+def subscription_config(name, configured_address=""):
+    """Collect the current client's subscription document inputs from disk."""
+    vpn = tomlkit.parse(read(VPN))
+    entry = next((item for item in configured_clients(vpn) if item["username"] == name), None)
+    if entry is None:
+        raise ValueError("Client not found.")
+    hosts_doc = tomlkit.parse(read(HOSTS, ""))
+    host = _main_host(hosts_doc)
+    return {
+        "name": name,
+        "addresses": [public_address(vpn, hosts_doc, configured_address)],
+        "sni": str(host.get("hostname") or "localhost").strip(),
+        "pin_sha256": host_pin(host),
+        "device_key": device_seed_hex(entry["username"], entry["password"]),
+        "has_ipv6": bool(vpn.get("ipv6_available", True)),
+    }

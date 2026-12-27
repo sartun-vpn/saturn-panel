@@ -106,6 +106,10 @@
                   <button>Export TOML</button>
                 </form>
                 {% endif %}
+                <form method="post" action="{{ url_for('revoke_link') }}" data-confirm="Revoke this client's invite link? Existing copies stop working and the next export creates a new link.">
+                  {{ token() }}<input type="hidden" name="username" value="{{ client.username }}">
+                  <button>Revoke invite link</button>
+                </form>
                 <hr>
                 <form method="post" action="{{ url_for('update_client') }}">
                   {{ token() }}<input type="hidden" name="username" value="{{ client.username }}">
@@ -149,7 +153,7 @@
                 {{ token() }}<input type="hidden" name="username" value="{{ client.username }}">
                 <div class="row">
                   <label>Public address <input name="address" value="{{ address }}" placeholder="vpn.example.com:443" spellcheck="false"></label>
-                  <label>Format <select name="format"><option value="deeplink">saturn:// link</option><option value="toml">TOML</option></select></label>
+                  <label>Format <select name="format"><option value="deeplink">Invite link / saturn://</option><option value="toml">TOML</option></select></label>
                   <button class="primary">Export</button>
                 </div>
                 <details class="flat">

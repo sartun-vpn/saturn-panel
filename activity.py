@@ -20,6 +20,7 @@ LABELS = {
     "backups": "Backup operation",
     "updates": "Update operation",
     "update_client": "Client settings changed",
+    "revoke_link": "Invite link revoked",
     "export": "Client connection exported",
     "save_source": "Advanced configuration saved",
     "save_launch": "Startup options saved",

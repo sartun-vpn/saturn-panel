@@ -6,9 +6,10 @@ This map describes the deployment and configuration surface. Use the pinned upst
 | --- | --- | --- |
 | Administrative HTTPS | Caddy or an operator-managed HTTPS proxy | Independent of endpoint TLS. The application binds to loopback in HTTPS mode and requires secure session cookies. |
 | Administrative panel | saturn | Starts during installation. A VPN configuration is optional at this point. |
-| VPN listener | Saturn Endpoint 1.3.1 | The panel supplies the native TLS host, client credentials, and listener settings. Applying them requires a successful endpoint restart. |
+| VPN listener | saturn-server v1.0.0 | The panel keeps the TLS host and client credentials and generates `server.toml`/`devices.toml`, validated with `check-config` before each restart and checked through the loopback `/health` API. |
 | Traffic routing | Xray 26.11.9 | Uses a local SOCKS5 inbound. Validate changes with Xray before restarting the router. |
-| VPN cascades | Saturn Client 1.3.0 | The router starts a local SOCKS5 listener for each configured upstream Saturn connection. |
+| VPN cascades | saturn-client v1.0.0 | The router starts a local SOCKS5 listener for each configured upstream Saturn connection. |
+| Invite links | saturn-panel `/s/<token>` | HTTPS subscription JSON for Saturn clients and an invitation page (deep link, QR) for browsers. Tokens are stored as SHA-256 digests, survive address/SNI/pin/password changes and are revoked permanently. |
 
 ## Initial endpoint fields
 
@@ -133,4 +134,4 @@ Applying routing validates the compiled Xray configuration, writes `routing.json
 | Panel settings | No | No | Session reissued; path/login changes redirect |
 | saturn update | As required by the release | As required by the release | Yes |
 
-See the pinned [Saturn Endpoint settings](https://github.com/saturn-vpn/saturn/blob/v1.3.1/CONFIGURATION.md), [settings source](https://github.com/saturn-vpn/saturn/blob/v1.3.1/lib/src/settings.rs), and [metrics handler](https://github.com/saturn-vpn/saturn/blob/v1.3.1/lib/src/metrics.rs). For Xray, see [outbounds](https://xtls.github.io/en/config/outbound.html) and [routing](https://xtls.github.io/en/config/routing.html).
+See the pinned [Saturn v1.0 README](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) and [protocol specification](https://github.com/sartun-vpn/saturn/blob/v1.0.0/docs/SPEC.md). For Xray, see [outbounds](https://xtls.github.io/en/config/outbound.html) and [routing](https://xtls.github.io/en/config/routing.html).

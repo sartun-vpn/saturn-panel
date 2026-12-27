@@ -1,49 +1,56 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/saturn-vpn/.github/main/assets/banners/saturn-panel.svg" alt="saturn-panel Banner" width="100%" />
+  <img src="https://raw.githubusercontent.com/sartun-vpn/.github/main/assets/banners/saturn-panel.svg" alt="saturn-panel Banner" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
-  <a href="https://github.com/saturn-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/saturn-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
-  <a href="https://saturn-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-saturn-vpn.github.io-8B5CF6" alt="Documentation" /></a>
+  <a href="https://github.com/sartun-vpn/saturn-panel/actions/workflows/ci.yml"><img src="https://github.com/sartun-vpn/saturn-panel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/sartun-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/sartun-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
+  <a href="https://github.com/sartun-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/sartun-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
+  <a href="https://sartun-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-sartun-vpn.github.io-8B5CF6" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 License" /></a>
 </p>
 
 <p align="center">
-  <a href="https://saturn-vpn.github.io/">Home</a> ·
-  <a href="https://saturn-vpn.github.io/panel/">Panel Docs</a> ·
-  <a href="https://saturn-vpn.github.io/panel/go-server-panel">Go Server Panel</a> ·
-  <a href="https://saturn-vpn.github.io/panel/api-reference">REST API</a> ·
-  <a href="https://github.com/saturn-vpn/saturn">SATURN</a> ·
-  <a href="https://github.com/saturn-vpn/saturn-client-windows">Windows</a> ·
-  <a href="https://github.com/saturn-vpn/saturn-client-macos">macOS</a> ·
-  <a href="https://github.com/saturn-vpn/saturn-client-android">Android</a> ·
-  <a href="https://github.com/saturn-vpn/saturn-client-ios">iOS</a>
+  <a href="https://sartun-vpn.github.io/">Home</a> ·
+  <a href="https://sartun-vpn.github.io/panel/">Panel Docs</a> ·
+  <a href="https://sartun-vpn.github.io/panel/go-server-panel">Go Server Panel</a> ·
+  <a href="https://sartun-vpn.github.io/panel/api-reference">REST API</a> ·
+  <a href="https://github.com/sartun-vpn/saturn">SATURN</a> ·
+  <a href="https://github.com/sartun-vpn/saturn-client-windows">Windows</a> ·
+  <a href="https://github.com/sartun-vpn/saturn-client-macos">macOS</a> ·
+  <a href="https://github.com/sartun-vpn/saturn-client-android">Android</a> ·
+  <a href="https://github.com/sartun-vpn/saturn-client-ios">iOS</a>
 </p>
 
 # saturn-panel
 
-A self-hosted web administration panel for **Saturn / Saturn** VPN endpoints, plus the standalone zero-dependency Go **`saturn-server-panel`** multi-inbound panel inside [`saturn-server-panel/`](saturn-server-panel/README.md). Manage clients, export `saturn://` links and QR codes, configure TLS hosts and server settings from the browser, route traffic through Xray and upstream cascades, and monitor service health.
+A self-hosted web administration panel for **Saturn** VPN endpoints, plus the standalone zero-dependency Go **`saturn-server-panel`** multi-inbound panel inside [`saturn-server-panel/`](saturn-server-panel/README.md). Manage clients, issue stable revocable invite/subscription links (`https://HOST/s/<token>`, `saturn://` deep links and QR codes), configure TLS hosts and server settings from the browser, route traffic through Xray and upstream cascades, and monitor service health.
 
-## Installation
+## Quick start (one command)
 
-Requires systemd and Python 3.9 or later on Debian or Ubuntu, on x86-64 or ARM64.
+Requires systemd and Python 3.9 or later on Debian or Ubuntu, on x86-64 (ARM64 only where the Saturn release publishes a `linux-aarch64` archive).
 
-### Install without a domain
+1. Run one command on the server. On a fresh install it also creates the first node and the first client `owner`, starts Saturn Endpoint (v1.0.0) and verifies its `check-config` and loopback `/health`:
 
-One command works on a fresh Debian or Ubuntu server; no domain, prompts, or DNS records are needed:
+   ```bash
+   curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/sartun-vpn/saturn-panel/releases/latest/download/bootstrap.sh
+   sudo bash /tmp/saturn-bootstrap.sh
+   ```
 
-```bash
-curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/saturn-vpn/saturn-panel/releases/latest/download/bootstrap.sh
-sudo bash /tmp/saturn-bootstrap.sh
-```
+2. Copy the printed link: the panel URL and sign-in credentials are saved to `/root/saturn-signin.txt` (`0600`). For a stable invite link use managed HTTPS:
 
-The installer prints a box with the panel URL, username, and password, and saves them to `/root/saturn-signin.txt`. It starts the panel on `http://SERVER-IP:8080/saturn/` and installs Saturn Endpoint v1.3.1, Saturn Client v1.3.0, and Xray v26.11.9. The VPN endpoint stays unconfigured until you create it in the browser.
+   ```bash
+   sudo bash /tmp/saturn-bootstrap.sh --domain panel.example.com
+   ```
 
-If nothing appears, the download failed before the installer ran: check the `curl` output and your network. Run `sudo saturn info` at any time to print the panel URL again.
+   Point the domain's DNS records at the server first and allow inbound TCP 80 and 443 for Caddy. The installer prints the invite link `https://panel.example.com/s/<token>` and the `Open in Saturn` deep link, saves both to `/root/saturn-signin.txt`, and opens the VPN node on TCP/UDP port **8443** (Caddy owns 443).
+3. Open the link on the client device (or scan its QR code in the panel), then connect.
 
-Open the printed URL, sign in, open **Saturn**, and press **Create node**. On an IP-only server the node uses the server address for clients and a self-signed certificate, so exports work without a domain. Open the endpoint TCP port, and UDP for HTTP/3. After setup, go to **Clients** to export the first connection.
+Installation artifacts: the panel, `saturn-server` v1.0.0, `saturn-client` v1.0.0 (both verified against the `SHA256SUMS.txt` of the Saturn release) and Xray v26.11.9 (pinned checksum). Credentials never appear in the journal; the installer prints them once and saves them to the root-only file.
+
+### Without a domain (HTTP, direct link)
+
+With no flags the panel runs on `http://SERVER-IP:8080/saturn/`, and the first node listens on TCP/UDP **443** with a self-signed certificate, `owner` as the first client, and the public IP recorded for exports. Because the panel has no HTTPS origin, no one-click invite link is minted: the installer prints a direct `saturn://v1?...` link and recommends installing with `--domain` for a stable, revocable invite link. Open the listed TCP/UDP ports in the cloud/host firewall (TCP 8080 for the panel, and 443 for the VPN node).
 
 If the URL does not open, allow TCP 8080 in the cloud/host firewall. Without opening a port, install with `--local` and tunnel it:
 
@@ -51,25 +58,15 @@ If the URL does not open, allow TCP 8080 in the cloud/host firewall. Without ope
 ssh -L 8080:127.0.0.1:8080 USER@SERVER
 ```
 
-### Install with managed HTTPS
-
-Point the domain's DNS records at the server and allow inbound TCP on ports 80 and 443 for Caddy:
-
-```bash
-curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/saturn-vpn/saturn-panel/releases/latest/download/bootstrap.sh
-sudo bash /tmp/saturn-bootstrap.sh --domain panel.example.com
-```
-
-The installer starts the web panel and prints its HTTPS URL and sign-in details. When the panel is opened through its DNS name, **Create node** configures the endpoint on that same hostname. The custom form still accepts a separate VPN hostname, listen address, port, and username, and can reuse an existing certificate. Saturn includes the generated certificate in client exports, so clients can verify the endpoint.
-
-From a working tree, run the same steps with `sudo bash install.sh --source "$PWD"` and add `--domain panel.example.com` for managed HTTPS.
+Pass `--no-auto-node` to skip automatic node creation and configure Saturn in the browser instead. `--local` and `--external-proxy` also skip node creation. From a working tree, use `sudo bash install.sh --source "$PWD"` with the same flags.
 
 ### Access modes
 
-- Default (no flags): plain HTTP on the server IP at port 8080. Pass `--port 8088` to change it.
-- `--domain HOST`: managed HTTPS with Caddy; VPN defaults to port 8443 because Caddy uses 443.
-- `--local`: SSH-only access on `127.0.0.1:8080`; use `ssh -L 8080:127.0.0.1:8080 USER@SERVER`.
-- `--external-proxy`: keep an existing HTTPS proxy; forward the panel path to `127.0.0.1:8080`.
+- Default (no flags): plain HTTP on the server IP at port 8080, auto-created node on 443. Pass `--port 8088` to change the panel port.
+- `--domain HOST`: managed HTTPS with Caddy; auto-created node on 8443; invite link is enabled.
+- `--local`: SSH-only access on `127.0.0.1:8080`; use `ssh -L 8080:127.0.0.1:8080 USER@SERVER`. No automatic node.
+- `--external-proxy`: keep an existing HTTPS proxy; forward the whole host (including `/s/`) to `127.0.0.1:8080`. No automatic node.
+- `--no-auto-node`: fresh install only; skip node creation.
 
 The installer refuses a port below 1024 or one already in use, and it writes the chosen port and bind address to `/etc/default/saturn`.
 
@@ -126,7 +123,7 @@ Use **Backups** to select configuration components, create a ZIP archive, verify
 
 Import a trusted saturn archive in **Backups**, then select **Restore** and confirm with your current administrator password. Browser imports must fit within the panel's 64 MiB request limit. Restoring replaces the matching managed files. Active services may restart, and saturn restores the previous files if they fail to start. A full Endpoint snapshot can also start a stopped Endpoint. Restoring panel settings signs out existing sessions and switches to the archived panel path and login credentials.
 
-Under **Automatic backups**, choose a daily or weekly schedule and the components to include. saturn keeps the seven newest automatic copies. The installer also creates a configuration snapshot before updating an existing installation. These copies appear in **Backup history**, where you can delete unneeded archives after confirming your administrator password.
+Backups of **Client credentials and profiles** also include active invite-link records, so restoring the backup preserves existing invite links for the restored clients. Under **Automatic backups**, choose a daily or weekly schedule and the components to include. saturn keeps the seven newest automatic copies. The installer also creates a configuration snapshot before updating an existing installation. These copies appear in **Backup history**, where you can delete unneeded archives after confirming your administrator password.
 
 ## Releases
 
@@ -137,7 +134,7 @@ git tag -a 26.11.26 -m "saturn 26.11.26"
 git push origin 26.11.26
 ```
 
-The **Release** workflow verifies that the tag matches the publication date, reruns the checks, and publishes the archive, SHA-256 checksum, bootstrap script, and compatibility metadata. Run `bash scripts/package.sh` to build the archive locally; it ships minified sources without documentation files. Published artifacts are available from [GitHub Releases](https://github.com/saturn-vpn/saturn-panel/releases).
+The **Release** workflow verifies that the tag matches the publication date, reruns the checks, and publishes the archive, SHA-256 checksum, bootstrap script, and compatibility metadata. Run `bash scripts/package.sh` to build the archive locally; it ships minified sources without documentation files. Published artifacts are available from [GitHub Releases](https://github.com/sartun-vpn/saturn-panel/releases).
 
 ## Dashboard
 
@@ -155,16 +152,16 @@ In each client card, set HTTP/1.1 and HTTP/2 or HTTP/3 connection limits. Blank 
 
 Use **Saturn → Services & advanced** to configure protocol buffers and limits, native forwarding, ICMP, Prometheus metrics, or HTTPS subscriptions. Open **Connection filters** from the same tab to add, reorder, and preview native inbound rules. The advanced TOML editor and startup options are on the same page. saturn saves a configuration backup before applying either form and restores the previous files if the Endpoint fails to restart. The dashboard restarts the endpoint or Xray on request and checks whether the node is ready.
 
-- **Clients.** Create, edit, enable, disable, or delete clients individually, and apply enable, disable, or delete to selected clients in one operation. Filter by status or search usernames, groups, devices, and notes. Export enabled clients as a `saturn://` link, a locally generated QR code, or TOML. Rotating a password, disabling access, or deleting a client revokes its old access after the server restarts. An endpoint bound to loopback can run without clients for local development. The panel keeps disabled credentials and client profiles under `/var/lib/saturn`, so include that directory in protected backups.
+- **Clients and invite links.** Create, edit, enable, disable, or delete clients individually, and apply enable, disable, or delete to selected clients in one operation. Filter by status or search usernames, groups, devices, and notes. **Export** issues one stable HTTPS link per client, `https://HOST/s/<token>` (token prefix `sst_`, stored only as a SHA-256 digest): browsers get an invitation page with an `Open in Saturn` deep link (`saturn://v1?sub=...#name`), a QR code and a copy button; Saturn clients and `curl` get the subscription JSON. Changing the server address, port, certificate or client password keeps the token; the same link returns the updated profile. **Revoke invite link** invalidates the token permanently and the next export creates a new one. Disabling a client returns HTTP 403 while its link is kept, deleting it returns 404. A direct `saturn://` link and TOML export remain available as a compatibility fallback. With an `http://` panel (no `--domain`), the panel shows "HTTPS required for one-click links" and only offers the direct link. Tokens are never written to the audit trail or logs. The panel keeps disabled credentials and client profiles under `/var/lib/saturn`, so include that directory in protected backups.
 - **TLS & Certificates.** Add, edit, and remove TLS hosts for VPN traffic, health checks, speed tests, and reverse proxies. Select existing files readable by `saturn` or upload a PEM certificate chain and private key. The panel checks the hostname, validity period, and key before applying changes, and displays expiry warnings and recent changes. For certificates renewed outside saturn, reload the endpoint after updating the files.
-- **Configuration.** The editor opens `vpn.toml`, `hosts.toml`, the client credentials file, and the connection filter file. It supports the native HTTP/1.1, HTTP/2, QUIC, timeout, IPv6, ICMP, metrics, reverse proxy, subscription, and TLS filtering settings. Keep the credentials and filter files inside `/etc/saturn`. Use **Startup options** to set the log level, log file, thread count, and Sentry DSN.
+- **Configuration.** The editor opens `vpn.toml`, `hosts.toml`, the client credentials file, and the connection filter file. The panel keeps those files and derives Saturn v1.0 `server.toml`/`devices.toml` from them. Keep the credentials and filter files inside `/etc/saturn`. Use **Startup options** to set the log level, log file, and thread count. Before every restart the panel validates the generated configuration with `saturn-server check-config` and, when the metrics listener is configured, polls `GET /health`.
 - Applying server configuration restarts services and may interrupt connections. If startup fails, the panel restores the previous files and attempts to restart the service. Back up both `/etc/saturn` and `/var/lib/saturn`.
 
 To switch to an existing credentials or filter file, change only its path in `vpn.toml`. After saving, the editor opens the selected file. You can save routing settings with routing disabled before configuring the endpoint.
 
 The installer stops if it finds an unmanaged `saturn.service`. To migrate an existing installation, back it up, move the configuration and certificates into `/etc/saturn`, verify the paths and permissions for `saturn`, then retire the old service before installing. Reinstalling preserves the endpoint configuration, admin account, routing settings, and uploaded geodata files.
 
-[Saturn Endpoint settings](https://github.com/saturn-vpn/saturn/blob/v1.3.1/CONFIGURATION.md) | [Client exports](https://github.com/saturn-vpn/saturn/blob/v1.3.1/README.md)
+[Saturn README](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) | [Saturn protocol specification](https://github.com/sartun-vpn/saturn/blob/v1.0.0/docs/SPEC.md)
 
 ## Routing and cascades
 
@@ -183,7 +180,7 @@ Upload additional Xray `.dat` databases under **Geodata files**. An optional SHA
 
 Xray receives the destination address, port, and hostname when available. Rules apply to all clients through the shared SOCKS5 inbound. Use IP rules for connections without an available hostname. UDP support depends on the outbound. HTTP proxies handle TCP.
 
-[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client SOCKS5 mode](https://github.com/saturn-vpn/saturn/blob/v1.3.0/saturn/README.md)
+[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client CLI](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md)
 
 ## Design references
 
@@ -192,4 +189,4 @@ Xray receives the destination address, port, and hostname when available. Rules 
 | [agentsys-client](https://github.com/smoothie-ws/agentsys-client) | The interface style: borderless controls, derived tones, rounded highlights, dark and light themes. |
 | [wg-easy](https://github.com/wg-easy/wg-easy) | The client list is the landing page, and exports are available from each client's actions. |
 | [3x-ui](https://github.com/MHSanaei/3x-ui/blob/main/docs/content/docs/en/operations/outbounds-routing.mdx) | Named outbounds, ordered rules, geodata, and advanced editing. |
-| [Saturn Endpoint CLI](https://github.com/saturn-vpn/saturn/blob/v1.3.1/CONFIGURATION.md) | saturn preserves the native TOML files and delegates exports to the endpoint. The endpoint sends traffic through one SOCKS5 outbound to a separate router. |
+| [Saturn v1.0 node](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) | saturn preserves the panel TOML files, generates `server.toml`/`devices.toml` for `saturn-server`, and sends traffic through one SOCKS5 outbound to a separate router. |

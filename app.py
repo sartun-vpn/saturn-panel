@@ -8,8 +8,10 @@ import logging
 import os
 import re
 import secrets
+import socket
 import stat
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -18,6 +20,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
+from urllib.parse import urlparse
 
 import tomlkit
 import qrcode
@@ -40,6 +43,7 @@ import certificates as tls
 import diagnostics as system_diagnostics
 import endpoint_settings as endpoint_form
 import service_logs
+import subscriptions
 import updates as updater
 from client_manager import ClientManager, LIMIT_FIELDS, client_statistics
 from monitoring import PERIODS, collect_sample, history, host_metrics
@@ -59,6 +63,48 @@ app.config.update(MAX_CONTENT_LENGTH=64 * 1024 * 1024, MAX_FORM_MEMORY_SIZE=4 * 
 
 _settings_lock = Lock()
 _settings_cache = None
+
+DEFAULT_CSP = ("default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+               "frame-ancestors 'none'; form-action 'self'")
+SUBSCRIPTION_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+    "X-Content-Type-Options": "nosniff",
+}
+HTML_ACCEPTED = ("text/html", "application/xhtml+xml")
+
+
+class RedactSecrets(logging.Filter):
+    """Strip subscription tokens and connection links from every log record."""
+
+    def filter(self, record):
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        cleaned = subscriptions.redact(message)
+        if cleaned != message:
+            record.msg = cleaned
+            record.args = ()
+        return True
+
+
+def install_log_redaction():
+    redactor = RedactSecrets()
+    loggers = [app.logger, logging.getLogger("werkzeug"), logging.getLogger("waitress"),
+               logging.getLogger("waitress.queue"), logging.getLogger()]
+    for logger in loggers:
+        if not any(isinstance(item, RedactSecrets) for item in logger.filters):
+            logger.addFilter(redactor)
+    handlers = list(logging.getLogger().handlers)
+    handlers += [handler for logger in loggers for handler in logger.handlers]
+    for handler in handlers:
+        if not any(isinstance(item, RedactSecrets) for item in handler.filters):
+            handler.addFilter(redactor)
+
+
+install_log_redaction()
 
 def settings():
     """Read panel settings once per file version to keep every request cheap."""
@@ -90,7 +136,8 @@ app.session_interface = PanelSession()
 
 def mounted_app(wsgi_app):
     def dispatch(environ, start_response):
-        if environ["PATH_INFO"].startswith(acme.CHALLENGE_PREFIX):
+        if (environ["PATH_INFO"].startswith(acme.CHALLENGE_PREFIX)
+                or environ["PATH_INFO"].startswith(subscriptions.PATH_PREFIX)):
             return wsgi_app(environ, start_response)
         config = environ["saturn.settings"] = settings()
         base = config["path"]
@@ -116,7 +163,8 @@ def health_token(config):
 
 @app.before_request
 def guard():
-    if request.endpoint in (None, "acme_challenge"):
+    # Public one-click subscription links are authorised by the token in the path only.
+    if request.endpoint in (None, "acme_challenge", "subscription"):
         return
     config = request_settings()
     if not auth.address_allowed(config.get("ip_allowlist", []), request.remote_addr or ""):
@@ -140,8 +188,9 @@ def headers(response):
         "Cache-Control": "public, max-age=300" if request.endpoint == "static" else "no-store",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     }
+    if "Content-Security-Policy" not in response.headers:
+        hdrs["Content-Security-Policy"] = DEFAULT_CSP
     if PUBLIC_HTTPS or (request.environ.get("saturn.settings") and request.environ["saturn.settings"].get("secure_cookie")):
         hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers.update(hdrs)
@@ -160,6 +209,76 @@ def acme_challenge(token):
     if payload is None:
         abort(404)
     return payload, 200, {"Content-Type": "text/plain; charset=ascii"}
+
+
+def request_origin():
+    """Public HTTPS origin of the current request, or None when invite links cannot be issued."""
+    return subscriptions.https_origin(request.scheme, request.host)
+
+
+def _request_share_origin(scheme, host):
+    origin = subscriptions.https_origin(scheme, host)
+    if origin is not None:
+        return origin, True
+    if scheme == "http" and isinstance(host, str) and subscriptions.HOST_RE.fullmatch(host):
+        return f"http://{host}", False
+    return None, False
+
+
+def _subscription_response(status, body, content_type):
+    response = Response(body, status=status, content_type=content_type)
+    response.headers.update(SUBSCRIPTION_HEADERS)
+    return response
+
+
+@app.route(subscriptions.PATH_PREFIX + "<token>", methods=["GET", "HEAD"])
+def subscription(token):
+    record = subscriptions.resolve(token)
+    if record is None:
+        return _subscription_response(404, "Not found\n", "text/plain; charset=utf-8")
+    name = record["username"]
+    with b.LOCK:
+        try:
+            vpn = read_vpn()
+            manager = ClientManager(vpn)
+            active = {entry["username"] for entry in manager.entries} if vpn.get("credentials_file") else set()
+            if name not in active:
+                saved = manager.records.get(name)
+                if isinstance(saved, dict) and "disabled" in saved:
+                    return _subscription_response(403, "This client is disabled.\n", "text/plain; charset=utf-8")
+                return _subscription_response(404, "Not found\n", "text/plain; charset=utf-8")
+            target = b.subscription_config(name, request_settings().get("address", ""))
+            payload = subscriptions.document(**target)
+        except (ValueError, OSError, RuntimeError, ParseError) as error:
+            app.logger.warning("Subscription unavailable for %r: %s", name, subscriptions.redact(str(error)))
+            return _subscription_response(503, "Subscription is temporarily unavailable.\n",
+                                          "text/plain; charset=utf-8")
+    accept = request.headers.get("Accept", "").lower()
+    wants_html = any(item in accept for item in HTML_ACCEPTED) and "application/json" not in accept
+    if not wants_html:
+        response = _subscription_response(200, json.dumps(payload, ensure_ascii=False),
+                                          "application/json; charset=utf-8")
+        response.headers["Vary"] = "Accept"
+        return response
+    origin, secure = _request_share_origin(request.scheme, request.host)
+    if origin is None:
+        return _subscription_response(400, "Invalid host.\n", "text/plain; charset=utf-8")
+    share_url = origin + subscriptions.PATH_PREFIX + token
+    link = subscriptions.deep_link(share_url, name)
+    qr_svg = None
+    try:
+        qr_svg = qrcode.make(link, image_factory=SvgPathFillImage).to_string(encoding="unicode")
+    except DataOverflowError:
+        pass
+    nonce = secrets.token_urlsafe(16)
+    body = render_template("invite.html", client=name, host=request.host, share_url=share_url,
+                           deep_link=link, qr_svg=qr_svg, secure=secure, nonce=nonce)
+    response = _subscription_response(200, body, "text/html; charset=utf-8")
+    response.headers["Vary"] = "Accept"
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'none'; img-src data:; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    return response
 
 @app.context_processor
 def template_context():
@@ -416,6 +535,16 @@ def restart_service():
         b.active_endpoint()
     return saved("dashboard", f"{SERVICE_UNITS[unit]} restarted.")
 
+def _sync_subscriptions(manager, vpn):
+    """Keep subscription records aligned with existing (enabled or disabled) clients."""
+    names = ({entry["username"] for entry in manager.entries} if vpn.get("credentials_file") else set()) \
+        | set(manager.records)
+    try:
+        subscriptions.sync(names)
+    except subscriptions.SubscriptionError:
+        app.logger.warning("Subscription records were not synchronised.")
+
+
 @app.get("/clients")
 def index():
     query = request.args.get("q", "").strip()[:256]
@@ -427,6 +556,7 @@ def index():
         try:
             vpn = read_vpn()
             manager = ClientManager(vpn)
+            _sync_subscriptions(manager, vpn)
             entries = manager.visible(query.casefold(), status)
             count = len(entries)
             pages = max(1, (count + page_size - 1) // page_size)
@@ -577,7 +707,29 @@ def update_client():
     before = tomlkit.dumps(manager.document)
     manager.change_many(names, operation, request.form)
     manager.save(before)
+    if operation == "edit" and len(names) == 1:
+        new_name = request.form.get("new_username", "").strip() or names[0]
+        if new_name != names[0]:
+            try:
+                subscriptions.rename(names[0], new_name)
+            except subscriptions.SubscriptionError:
+                app.logger.warning("Subscription records were not renamed for %r.", names[0])
+    _sync_subscriptions(manager, read_vpn())
     return saved("index", "Clients updated.")
+
+@app.post("/clients/revoke-link")
+@action("index")
+def revoke_link():
+    name = request.form.get("username", "").strip()
+    vpn = read_vpn()
+    manager = ClientManager(vpn)
+    known = ({entry["username"] for entry in manager.entries} if vpn.get("credentials_file") else set()) \
+        | set(manager.records)
+    if name not in known:
+        raise ValueError("Client not found.")
+    if subscriptions.revoke(name):
+        return saved("index", "Invite link revoked. The next export creates a new link.")
+    return saved("index", "No invite link is active for this client.")
 
 @app.post("/export")
 @action("index")
@@ -585,15 +737,32 @@ def export():
     name = request.form.get("username", "")
     if not any(entry["username"] == name for entry in b.configured_clients(read_vpn())):
         raise ValueError("Client not found.")
-    content = b.export_client(name, request.form)
     fmt = request.form.get("format", "deeplink")
-    qr_svg = None
-    if fmt == "deeplink":
+    if fmt not in ("deeplink", "invite", "toml"):
+        raise ValueError("Unknown export format.")
+    content = b.export_client(name, {**request.form, "format": "toml" if fmt == "toml" else "deeplink"})
+    if fmt == "toml":
+        return render_template("export.html", username=name, content=content, fmt="toml", qr_svg=None,
+                               share_url=None, deep_link=None, direct_link=None, warning=None)
+    direct_link = content
+    qr_svg = share_url = deep_link = warning = None
+    origin = request_origin()
+    if origin is None:
+        warning = "HTTPS required for one-click links; use --domain or copy direct link."
         try:
-            qr_svg = qrcode.make(content, image_factory=SvgPathFillImage).to_string(encoding="unicode")
+            qr_svg = qrcode.make(direct_link, image_factory=SvgPathFillImage).to_string(encoding="unicode")
         except DataOverflowError:
             pass
-    return render_template("export.html", username=name, content=content, fmt=fmt, qr_svg=qr_svg)
+    else:
+        token = subscriptions.issue(name)
+        share_url = origin + subscriptions.PATH_PREFIX + token
+        deep_link = subscriptions.deep_link(share_url, name)
+        try:
+            qr_svg = qrcode.make(deep_link, image_factory=SvgPathFillImage).to_string(encoding="unicode")
+        except DataOverflowError:
+            pass
+    return render_template("export.html", username=name, content=direct_link, fmt="deeplink", qr_svg=qr_svg,
+                           share_url=share_url, deep_link=deep_link, direct_link=direct_link, warning=warning)
 
 def routing_enabled():
     try:
@@ -768,57 +937,100 @@ def save_source():
 @app.post("/launch")
 @action("endpoint")
 def save_launch():
-    options = {key: request.form.get(key, "").strip() for key in
-               ("loglvl", "logfile", "jobs", "sentry_dsn")}
+    options = {key: request.form.get(key, "").strip() for key in ("loglvl", "logfile", "jobs")}
     b.endpoint_command(options)
     snapshots.create(["endpoint", "clients"], VERSION, reason="pre-config")
     b.apply_endpoint({b.LAUNCH: json.dumps(options, indent=2) + "\n"}, read_vpn())
     return saved("endpoint", "Startup options saved.")
 
-@app.post("/setup")
-@action("endpoint")
-def setup_endpoint():
+def normalize_public_address(value):
+    """Validate the client-facing host:port (IP address or dotted hostname)."""
+    public = (value or "").strip()
+    if not public:
+        return ""
+    host, separator, port_text = public.rpartition(":")
+    if not separator or not port_text.isascii() or not port_text.isdecimal():
+        raise ValueError("Invalid public address for client exports.")
+    port_number = int(port_text)
+    if not 1 <= port_number <= 65535:
+        raise ValueError("Invalid public address for client exports.")
+    literal = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+    try:
+        parsed = ip_address(literal)
+    except ValueError:
+        if host.startswith("[") or "." not in host:
+            raise ValueError("Invalid public address for client exports.") from None
+        try:
+            hostname = tls.hostname(host)
+        except ValueError:
+            raise ValueError("Invalid public address for client exports.") from None
+        return f"{hostname}:{port_number}"
+    if parsed.version == 6 and not host.startswith("["):
+        raise ValueError("Invalid public address for client exports.")
+    return f"[{parsed}]:{port_number}" if parsed.version == 6 else f"{parsed}:{port_number}"
+
+
+def normalize_public_url(value):
+    """Return a validated public HTTPS origin, or None when empty."""
+    value = (value or "").strip().rstrip("/")
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or parsed.path not in ("", "/") or parsed.query or parsed.fragment or not parsed.netloc:
+        raise ValueError("The public URL must be an HTTPS origin, for example https://panel.example.com.")
+    origin = subscriptions.https_origin("https", parsed.netloc)
+    if origin is None:
+        raise ValueError("The public URL must use a valid HTTPS host.")
+    return origin
+
+
+def pick_metrics_address(preferred=1987):
+    for port in range(preferred, preferred + 16):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return f"127.0.0.1:{port}"
+    raise ValueError("No free loopback port is available for the endpoint health listener.")
+
+
+def create_node(hostname, bind, port, username, *, quic=False, public_address="", cert_chain_path="",
+                private_key_path="", acme_email="", acme_terms=False, metrics_address=""):
+    """Create and start the first endpoint configuration shared by the web form and the CLI."""
     if b.VPN.exists() or b.HOSTS.exists():
         raise ValueError("Endpoint configuration already exists. Open Saturn settings to manage it.")
-    form = request.form
-    hostname = tls.hostname(form.get("hostname", ""))
-    address = ip_address(form.get("bind", "").strip())
-    port = int(form.get("port", ""))
+    hostname = tls.hostname(hostname or "")
+    address = ip_address((bind or "").strip())
+    port = int(port)
     if not 1 <= port <= 65535:
         raise ValueError("Enter a port from 1 to 65535.")
     if PUBLIC_HTTPS and port in (80, 443):
         raise ValueError("Ports 80 and 443 are reserved for panel HTTPS. Choose another VPN port.")
-    username = form.get("username", "").strip()
+    username = (username or "").strip()
     if not re.fullmatch(r"[^\s\x00-\x1f:]{1,64}", username):
         raise ValueError("Enter a username of up to 64 characters, with no spaces or colons.")
-    public = form.get("public_address", "").strip()
-    if public:
-        host, _, public_port = public.rpartition(":")
-        try:
-            pub_ip = ip_address(host.strip("[]"))
-            port_num = int(public_port)
-            public = f"[{pub_ip}]:{port_num}" if pub_ip.version == 6 else f"{pub_ip}:{port_num}"
-        except ValueError:
-            raise ValueError("Invalid public address for client exports.") from None
-        if not 1 <= port_num <= 65535:
-            raise ValueError("Invalid public address for client exports.")
+    public = normalize_public_address(public_address)
     password = secrets.token_urlsafe(24)
-    bind = f"[{address}]" if address.version == 6 else str(address)
+    bind_text = f"[{address}]" if address.version == 6 else str(address)
     vpn = tomlkit.item({
-        "listen_address": f"{bind}:{port}", "credentials_file": "credentials.toml",
+        "listen_address": f"{bind_text}:{port}", "credentials_file": "credentials.toml",
         "allow_private_network_connections": False, "listen_protocols": {"http2": {}},
     })
-    if form.get("quic"):
+    if quic:
         vpn["listen_protocols"]["quic"] = {}
+    if metrics_address:
+        vpn["listen_protocols"]["http1"] = {}
+        vpn["metrics"] = {"address": metrics_address, "per_client_metrics": True}
     credentials, _ = b.related(vpn)
     if credentials.exists() or credentials.is_symlink():
         raise ValueError("Setup cannot overwrite the existing client credentials file.")
     changes = {credentials: tomlkit.dumps({"client": [{"username": username, "password": password}]})}
-    cert, key = (form.get(field, "").strip() for field in ("cert_chain_path", "private_key_path"))
-    if email := form.get("acme_email", "").strip():
-        if cert or key or not form.get("acme_terms"):
+    cert, key = (cert_chain_path or "").strip(), (private_key_path or "").strip()
+    if acme_email:
+        if cert or key or not acme_terms:
             raise ValueError("Choose ACME as the only certificate source and accept the ACME terms.")
-        pair, _ = acme.issue(hostname, email)
+        pair, _ = acme.issue(hostname, acme_email)
         cert, key = pair.values()
     elif cert or key:
         tls.existing_pair(cert, key, hostname)
@@ -846,6 +1058,41 @@ def setup_endpoint():
         if not config.get("address"):
             config["address"] = public
             b.write_json(SETTINGS, config)
+    return {"username": username, "hostname": hostname, "port": port, "public_address": public}
+
+
+def bootstrap_node(hostname, bind="0.0.0.0", port=443, username="owner", public_address="", public_url="",
+                   metrics_address=""):
+    """Install-time one-click node: create, start, then mint the invite link."""
+    if b.VPN.exists() or b.HOSTS.exists():
+        raise ValueError("Endpoint configuration already exists.")
+    origin = normalize_public_url(public_url)
+    metrics = (metrics_address or "").strip() or pick_metrics_address()
+    result = create_node(hostname=hostname, bind=bind, port=port, username=username, quic=True,
+                         public_address=public_address, metrics_address=metrics)
+    address = result["public_address"] or f"{result['hostname']}:{result['port']}"
+    fields = {
+        "client": username,
+        "vpn": address,
+        "direct_link": b.export_client(username, {"format": "deeplink", "address": address, "name": username}),
+    }
+    if origin is not None:
+        token = subscriptions.issue(username)
+        share_url = origin + subscriptions.PATH_PREFIX + token
+        fields["share_url"] = share_url
+        fields["deep_link"] = subscriptions.deep_link(share_url, username)
+    return fields
+
+
+@app.post("/setup")
+@action("endpoint")
+def setup_endpoint():
+    form = request.form
+    create_node(hostname=form.get("hostname", ""), bind=form.get("bind", ""), port=form.get("port", ""),
+                username=form.get("username", ""), quic=bool(form.get("quic")),
+                public_address=form.get("public_address", ""),
+                cert_chain_path=form.get("cert_chain_path", ""), private_key_path=form.get("private_key_path", ""),
+                acme_email=form.get("acme_email", "").strip(), acme_terms=bool(form.get("acme_terms")))
     return saved("index", "Saturn is running. Open the first client's actions to export a connection.")
 
 @app.get("/tls")
@@ -1089,14 +1336,34 @@ def main():
     mode.add_argument("--renew-certificates", action="store_true")
     mode.add_argument("--sample-metrics", action="store_true")
     mode.add_argument("--scheduled-backup", action="store_true")
+    mode.add_argument("--bootstrap-node", action="store_true")
     parser.add_argument("--path")
     parser.add_argument("--username")
+    parser.add_argument("--hostname")
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", default="443")
+    parser.add_argument("--public-address", default="")
+    parser.add_argument("--public-url", default="")
+    parser.add_argument("--metrics-address", default="")
     parser.add_argument("--clear-totp", action="store_true")
     parser.add_argument("--clear-allowlist", action="store_true")
     args = parser.parse_args()
     if (args.clear_totp or args.clear_allowlist) and not args.reset_login:
         parser.error("--clear-totp and --clear-allowlist require --reset-login")
     os.umask(0o077)
+    if args.bootstrap_node:
+        try:
+            fields = bootstrap_node(
+                args.hostname or "", bind=args.bind, port=args.port, username=args.username or "owner",
+                public_address=args.public_address or "", public_url=args.public_url or "",
+                metrics_address=args.metrics_address or "")
+        except OPERATION_ERRORS as error:
+            print(f"Node setup failed: {error}", file=sys.stderr)
+            raise SystemExit(1)
+        for key in ("client", "vpn", "share_url", "deep_link", "direct_link"):
+            if fields.get(key):
+                print(f"{key}={fields[key]}")
+        return
     if args.sample_metrics:
         collect_sample(b.STATE)
         return
@@ -1122,6 +1389,7 @@ def main():
         vpn = read_vpn()
         b.check_clients(vpn)
         b.sync_saturn_configs(vpn)
+        b.verify_endpoint_config()
         command_line = b.endpoint_command(b.launch_options())
         os.chdir(b.CONFIG)
         os.execv(b.ENDPOINT, command_line)
@@ -1144,6 +1412,7 @@ def main():
     app.secret_key = settings()["secret"]
     app.logger.setLevel(logging.INFO)
     app.logger.propagate = False
+    install_log_redaction()
     host, port = panel_bind()
     proxy = {"trusted_proxy": "127.0.0.1",
              "trusted_proxy_count": 1, "clear_untrusted_proxy_headers": True,

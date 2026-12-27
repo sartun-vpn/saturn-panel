@@ -34,6 +34,8 @@ form { margin: 0; }
 .login form { gap: 10px; }
 .fields { display: flex; flex-wrap: wrap; gap: 9px; align-items: end; }
 input, button, select { padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); color: var(--text); background: var(--bg); font: inherit; }
+#share-url { width: min(100%, 640px); }
+.muted a { color: var(--text); }
 .control { width: min(180px, 100%); }
 button { cursor: pointer; }
 button:hover { border-color: var(--muted); }

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,7 +27,7 @@ func (p *panel) editToken(w http.ResponseWriter, r *http.Request, s session) {
 	case "/settings/tokens":
 		name := strings.TrimSpace(r.PostForm.Get("name"))
 		if len(name) == 0 || len(name) > 80 || len(data.Tokens) >= 32 {
-			render(w, 400, page{View: "settings", CSRF: s.csrf, Tokens: p.data.Tokens, Error: "Enter a name up to 80 bytes. Up to 32 tokens are allowed."})
+			p.renderSettings(w, s, 400, "Enter a name up to 80 bytes. Up to 32 tokens are allowed.", "")
 			return
 		}
 		issued = "st_" + random(32)
@@ -43,12 +44,12 @@ func (p *panel) editToken(w http.ResponseWriter, r *http.Request, s session) {
 		data.Tokens = slices.Delete(data.Tokens, index, index+1)
 	}
 	if err := atomicWrite(p.dir, data); err != nil {
-		render(w, 409, page{View: "settings", CSRF: s.csrf, Tokens: p.data.Tokens, Error: "Could not save API tokens."})
+		p.renderSettings(w, s, 409, "Could not save API tokens.", "")
 		return
 	}
 	p.data = data
 	if issued != "" {
-		render(w, 201, page{View: "settings", CSRF: s.csrf, Tokens: p.data.Tokens, IssuedToken: issued})
+		p.renderSettings(w, s, 201, "", issued)
 		return
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
@@ -123,8 +124,8 @@ func (p *panel) serveAPI(w http.ResponseWriter, r *http.Request) {
 		write(200, map[string]any{"current": p.hostLatest, "history": p.hostHistory})
 		return
 	}
-	if r.Method != "GET" && r.Method != "POST" && r.Method != "PATCH" {
-		w.Header().Set("Allow", "GET, POST, PATCH")
+	if r.Method != "GET" && r.Method != "POST" && r.Method != "PATCH" && r.Method != "DELETE" {
+		w.Header().Set("Allow", "GET, POST, PATCH, DELETE")
 		fail(405, "method not allowed")
 		return
 	}
@@ -195,6 +196,65 @@ func (p *panel) serveAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			fail(404, "resource not found")
+			return
+		}
+	}
+	if path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/inbounds/"); ok {
+		id, rest, found := strings.Cut(path, "/clients/")
+		login, action, suffix := strings.Cut(rest, "/")
+		if found && suffix && action == "share-link" && login != "" && !strings.Contains(login, "/") {
+			if r.Method != "POST" && r.Method != "DELETE" {
+				w.Header().Set("Allow", "POST, DELETE")
+				fail(405, "method not allowed")
+				return
+			}
+			if clientWrite != 1 {
+				fail(403, "client write permission required")
+				return
+			}
+			inIndex, clientIndex := -1, -1
+			for n, i := range p.data.Inbounds {
+				if i.ID != id {
+					continue
+				}
+				for m, c := range i.Clients {
+					if c.Login == login {
+						inIndex, clientIndex = n, m
+						break
+					}
+				}
+				break
+			}
+			if inIndex < 0 {
+				fail(404, "resource not found")
+				return
+			}
+			if r.Method == "DELETE" {
+				if _, err := p.revokeShareForClient(inIndex, clientIndex); err != nil {
+					log.Print("revoke share link: ", err)
+					fail(409, "could not save share link change")
+					return
+				}
+				w.WriteHeader(204)
+				return
+			}
+			if p.data.PublicURL == "" {
+				fail(409, "set public HTTPS URL in Settings")
+				return
+			}
+			i := p.data.Inbounds[inIndex]
+			c := i.Clients[clientIndex]
+			if !p.shareAvailable(i, c) {
+				fail(409, "connection unavailable")
+				return
+			}
+			issued, err := p.issueShareForClient(inIndex, clientIndex)
+			if err != nil {
+				log.Print("issue share link: ", err)
+				fail(409, "could not save share link")
+				return
+			}
+			write(200, map[string]string{"url": issued.URL})
 			return
 		}
 	}

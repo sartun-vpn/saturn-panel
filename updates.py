@@ -11,8 +11,8 @@ from urllib.request import Request, urlopen
 
 import backend as b
 
-REPOSITORY = "https://github.com/saturn-vpn/saturn-panel"
-LATEST = "https://api.github.com/repos/saturn-vpn/saturn-panel/releases/latest"
+REPOSITORY = "https://github.com/sartun-vpn/saturn-panel"
+LATEST = "https://api.github.com/repos/sartun-vpn/saturn-panel/releases/latest"
 UNIT = "saturn-update.service"
 RELEASE_INFO = Path(__file__).with_name("release-info.json")
 COMPONENTS = {"endpoint": "Saturn Endpoint", "client": "Saturn Client", "xray": "Xray"}

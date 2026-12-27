@@ -176,6 +176,15 @@
 <p><a href="/settings/totp">Two-factor authentication</a></p>
 <p><a href="/settings/allowlist">IP allowlist</a></p>
 <section>
+<h2>Share links</h2>
+<p class="muted">Share links use this public HTTPS origin. Enter only the origin, for example https://panel.example.com.</p>
+<form method="post" action="/settings/public-url" class="fields">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Public HTTPS URL<input name="public_url" type="url" placeholder="https://panel.example.com" value="{{.PublicURL}}" maxlength="512" dir="ltr" autocomplete="off"></label>
+<button>Save public URL</button>
+</form>
+</section>
+<section>
 <h2>Administrator password</h2>
 <form method="post" action="/settings/password" class="fields">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -248,6 +257,14 @@
 <h1>Inbounds</h1>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 <p id="status" role="status"></p>
+{{if .ShareURL}}
+<section>
+<h2>Share link for {{.ShareClient}}</h2>
+<label>Share link<input id="share-url" value="{{.ShareURL}}" readonly spellcheck="false" autocomplete="off" dir="ltr"></label>
+<button type="button" data-copy-target="share-url">Copy link</button>
+<p class="muted">Anyone with this link can view the invitation and connect as this client. Revoke it from the client row to disable it.</p>
+</section>
+{{end}}
 <details>
 <summary>Add Inbound</summary>
 <form method="post" action="/inbounds" class="fields">
@@ -330,6 +347,20 @@
 <form method="post" action="/clients/link" data-copy>
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$row.ID}}"><input type="hidden" name="client" value="{{.Login}}">
 <button>Copy link</button>
+</form>
+{{if $.PublicURL}}
+<form method="post" action="/clients/share-link">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$row.ID}}"><input type="hidden" name="client" value="{{.Login}}">
+<button>Share link</button>
+</form>
+{{else}}
+<span class="muted"><a href="/settings">Set public HTTPS URL in Settings</a></span>
+{{end}}
+{{end}}
+{{if .Share}}
+<form method="post" action="/clients/share-link/revoke" data-confirm="Revoke this share link? Existing invitations will stop working.">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$row.ID}}"><input type="hidden" name="client" value="{{.Login}}">
+<button>Revoke share link</button>
 </form>
 {{end}}
 <details>

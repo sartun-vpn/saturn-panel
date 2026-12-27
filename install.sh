@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repository=https://github.com/saturn-vpn/saturn-panel
+repository=https://github.com/sartun-vpn/saturn-panel
+saturn_repository=https://github.com/sartun-vpn/saturn
 panel=/opt/saturn
 endpoint=/opt/saturn/saturn-server
 units=/etc/systemd/system
@@ -155,6 +156,18 @@ download() {
     printf '%s  %s\n' "$digest" "$target" | sha256sum --check --status
 }
 
+release_checksum() {
+    local asset=$1 list=$2 digest filename extra
+    while read -r digest filename extra; do
+        filename=${filename#\*}
+        if [[ $filename == "$asset" && $digest =~ ^[a-f0-9]{64}$ && -z ${extra:-} ]]; then
+            printf '%s' "$digest"
+            return 0
+        fi
+    done < "$list"
+    return 1
+}
+
 seed_geofile() {
     # shellcheck disable=SC2016
     runuser -u saturn -- bash -c '
@@ -220,7 +233,7 @@ backup_before_update() (
     snapshot_tool=$(mktemp -d "$panel/.snapshot-tool.XXXXXX")
     trap 'rm -rf -- "$snapshot_tool"' EXIT
     chmod 0755 "$snapshot_tool"
-    install -m 0644 "$source_dir/"{auth,backend,backups,certificates,routing}.py "$snapshot_tool/"
+    install -m 0644 "$source_dir/"{auth,backend,backups,certificates,ed25519_util,routing}.py "$snapshot_tool/"
     cd "$snapshot_tool"
     runuser -u saturn -- env SATURN_STATE="$state" "$panel/venv/bin/python" -c '
 import sys
@@ -254,9 +267,10 @@ finish_update() {
 
 main() {
     local source_dir='' version=latest newer_only=0 updating=0 target current=unknown
-    local domain='' access='' adding_https=0 panel_port=8080 port_set=0
+    local domain='' access='' adding_https=0 panel_port=8080 port_set=0 auto_node=1
     local -a packages=(ca-certificates curl iproute2 openssl python3 python3-venv sudo unzip util-linux xz-utils)
-    local architecture xray_arch endpoint_sha client_sha xray_sha
+    local architecture xray_arch xray_sha saturn_asset saturn_sha='' sums
+    local node_ok=1 node_client='' node_target='' node_share='' node_deep='' node_direct='' node_host='' node_port='' node_public='' node_url='' node_output=''
     local config=/etc/saturn state=/var/lib/saturn
     local -a forwarded=() active=()
     local unit file directory credentials bind port recovery
@@ -353,8 +367,9 @@ main() {
             --port) panel_port=${2:?Missing panel port}; port_set=1; forwarded+=(--port "$panel_port"); shift ;;
             --local) access=local; forwarded+=(--local) ;;
             --external-proxy) access=external; forwarded+=(--external-proxy) ;;
+            --no-auto-node) auto_node=0; forwarded+=(--no-auto-node) ;;
             --newer-only) newer_only=1; forwarded+=(--newer-only) ;;
-            *) echo "Usage: saturn [info|version|update|recover [DIR]] [--version YY.MM.DD | --source DIR] [--domain HOST | --local | --external-proxy] [--port PORT]" >&2; return 2 ;;
+            *) echo "Usage: saturn [info|version|update|recover [DIR]] [--version YY.MM.DD | --source DIR] [--domain HOST | --local | --external-proxy] [--port PORT] [--no-auto-node]" >&2; return 2 ;;
         esac
         shift
     done
@@ -438,16 +453,27 @@ main() {
     case "$architecture" in
         x86_64)
             xray_arch=64
-            endpoint_sha=29fd330eafab37eb8ab668dcbd57aa8f99b46e26b268e5dc9b416a483fadca97
-            client_sha=99e764bb2c080f7a60c441b51ad75fa7ec00e6c8a80afe36030af37201ba32f7
             xray_sha=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82 ;;
         aarch64)
             xray_arch=arm64-v8a
-            endpoint_sha=b82795893d50ea1ffe92fe5712d14282a024e87ee968cca25afdc4cb0aae6238
-            client_sha=837ec64520d546cdf8e7a327614589f64dc6c4f30e408e3788de7bfaef05b52b
             xray_sha=64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be ;;
         *) echo "Unsupported architecture: $architecture" >&2; return 1 ;;
     esac
+    saturn_asset="saturn-linux-$architecture-$endpoint_tag.tar.gz"
+    sums=$(mktemp)
+    if ! curl -fLSs --retry 3 --retry-all-errors --connect-timeout 20 \
+        "$saturn_repository/releases/download/$endpoint_tag/SHA256SUMS.txt" -o "$sums"; then
+        rm -f -- "$sums"
+        echo "Could not download the Saturn $endpoint_tag checksum list from $saturn_repository." >&2
+        return 1
+    fi
+    if ! saturn_sha=$(release_checksum "$saturn_asset" "$sums"); then
+        echo "Saturn $endpoint_tag does not publish $saturn_asset for linux-$architecture." >&2
+        echo "Available archives: $(awk '{print $2}' "$sums" | sed 's/^\*//' | tr '\n' ' ')" >&2
+        rm -f -- "$sums"
+        return 1
+    fi
+    rm -f -- "$sums"
     if (( ! updating )); then
         apt-get update
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
@@ -464,14 +490,18 @@ main() {
     # Capture the path now because work is local to main.
     # shellcheck disable=SC2064
     trap "rm -rf -- $(printf '%q' "$work")" EXIT
-    mkdir "$work/endpoint" "$work/client" "$work/xray"
-    download "https://github.com/saturn-vpn/saturn/releases/download/v1.0.0/saturn-v1.0.0-linux-$architecture.tar.gz" \
-        "$endpoint_sha" "$work/endpoint.tar.gz"
-    cp "$work/endpoint.tar.gz" "$work/client.tar.gz"
+    mkdir "$work/saturn" "$work/xray"
+    download "$saturn_repository/releases/download/$endpoint_tag/$saturn_asset" "$saturn_sha" "$work/saturn.tar.gz"
+    local saturn_server_bin saturn_client_bin
+    tar -xzf "$work/saturn.tar.gz" -C "$work/saturn"
+    saturn_server_bin=$(find "$work/saturn" -type f -name saturn-server -print -quit)
+    saturn_client_bin=$(find "$work/saturn" -type f -name saturn-client -print -quit)
+    if [[ -z $saturn_server_bin || -z $saturn_client_bin ]]; then
+        echo "The Saturn $endpoint_tag archive is missing saturn-server or saturn-client." >&2
+        exit 1
+    fi
     download "https://github.com/XTLS/Xray-core/releases/download/$xray_tag/Xray-linux-$xray_arch.zip" \
         "$xray_sha" "$work/xray.zip"
-    tar -xzf "$work/endpoint.tar.gz" -C "$work/endpoint"
-    tar -xzf "$work/client.tar.gz" -C "$work/client"
     unzip -q "$work/xray.zip" -d "$work/xray"
     test -f "$source_dir/app.py"
     if (( updating )); then backup_before_update "$source_dir" "$state" "$current"; fi
@@ -502,8 +532,8 @@ main() {
     done
     runuser -u saturn -- mkdir -m 0750 -p -- "$state/geo"
     install -d -m 0755 "$panel" "$panel/xray" "$panel/templates" "$panel/static"
-    install -m 0755 "$(find "$work/endpoint" -type f -name saturn-server -print -quit)" "$endpoint"
-    install -m 0755 "$(find "$work/client" -type f -name saturn-client -print -quit)" "$panel/saturn-client"
+    install -m 0755 "$saturn_server_bin" "$endpoint"
+    install -m 0755 "$saturn_client_bin" "$panel/saturn-client"
     install -m 0755 "$work/xray/xray" "$panel/xray/xray"
     for file in geoip.dat geosite.dat; do
         seed_geofile "$state/geo/$file" "$work/xray/$file"
@@ -561,6 +591,44 @@ main() {
                 panel_state=failed
             fi
         fi
+        if (( auto_node )) && [[ $panel_state == ok ]]; then
+            if [[ -n $domain ]]; then
+                node_host=$domain
+                node_port=8443
+                node_public="$domain:8443"
+                node_url="https://$domain"
+            elif [[ $access == ip ]]; then
+                node_host=vpn.local
+                node_port=443
+                node_url=''
+                node_public=''
+                local node_ip
+                node_ip=$(public_ip)
+                if [[ $node_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+                    node_public="$node_ip:$node_port"
+                elif [[ $node_ip == *:* && $node_ip =~ ^[0-9a-fA-F:]+$ ]]; then
+                    node_public="[$node_ip]:$node_port"
+                fi
+            else
+                echo "Skipping automatic node creation in --$access mode."
+            fi
+            if [[ -n $node_host ]]; then
+                local https_flag=0
+                if [[ -n $domain ]]; then https_flag=1; fi
+                if ! node_output=$(runuser -u saturn -- env SATURN_STATE="$state" SATURN_REQUIRE_HTTPS="$https_flag" \
+                    "$panel/venv/bin/python" "$panel/app.py" --bootstrap-node \
+                    --hostname "$node_host" --bind 0.0.0.0 --port "$node_port" --username owner \
+                    ${node_public:+--public-address "$node_public"} ${node_url:+--public-url "$node_url"}); then
+                    node_ok=0
+                else
+                    node_client=$(printf '%s\n' "$node_output" | sed -n 's/^client=//p' | tail -n 1)
+                    node_target=$(printf '%s\n' "$node_output" | sed -n 's/^vpn=//p' | tail -n 1)
+                    node_share=$(printf '%s\n' "$node_output" | sed -n 's/^share_url=//p' | tail -n 1)
+                    node_deep=$(printf '%s\n' "$node_output" | sed -n 's/^deep_link=//p' | tail -n 1)
+                    node_direct=$(printf '%s\n' "$node_output" | sed -n 's/^direct_link=//p' | tail -n 1)
+                fi
+            fi
+        fi
         if [[ -f "$config/vpn.toml" && -f "$config/hosts.toml" ]]; then
             if ! systemctl restart saturn-endpoint.service || ! wait_service saturn-endpoint.service; then
                 echo "Saturn Endpoint failed to start. The panel is still running. Check journalctl -u saturn-endpoint.service." >&2
@@ -573,6 +641,13 @@ main() {
                 if [[ -n $panel_url ]]; then echo "Panel: $panel_url"; fi
                 if [[ $access == external ]]; then echo "Panel: /saturn/ on your HTTPS origin (proxy to http://127.0.0.1:$panel_port)"; fi
                 if [[ -n $credentials ]]; then printf '%s\n' "$credentials"; else echo "Existing administrator password kept."; fi
+                if (( auto_node )) && [[ $node_ok == 1 && -n $node_client ]]; then
+                    echo "First client: $node_client"
+                    if [[ -n $node_target ]]; then echo "VPN address: $node_target"; fi
+                    if [[ -n $node_share ]]; then echo "Invite link: $node_share"; fi
+                    if [[ -n $node_deep ]]; then echo "Open in Saturn: $node_deep"; fi
+                    if [[ -n $node_direct ]]; then echo "Direct link: $node_direct"; fi
+                fi
             } >/root/saturn-signin.txt
         )
         chmod 600 /root/saturn-signin.txt
@@ -596,6 +671,27 @@ main() {
             echo " Check: journalctl -u saturn.service" >&2
             echo "============================================================"
             return 1
+        fi
+        if (( auto_node )) && [[ -n $node_host && $node_ok == 0 ]]; then
+            echo " ERROR: the panel is running, but the first node was not created." >&2
+            echo " Create it in the browser: $panel_url -> Saturn -> Create node" >&2
+            echo " Check: journalctl -u saturn-endpoint.service -n 30 --no-pager" >&2
+            echo "============================================================"
+            return 1
+        fi
+        if (( auto_node )) && [[ -n $node_share && $node_ok == 1 ]]; then
+            echo " First client:       $node_client"
+            echo " VPN address:        $node_target"
+            echo " Invite link:        $node_share"
+            echo " Open in Saturn:     $node_deep"
+            echo " Open TCP 8443 and UDP 8443 in the cloud/host firewall."
+            echo " Keep the invite link private; revoke it in Clients if it leaks."
+        elif (( auto_node )) && [[ -n $node_direct && $node_ok == 1 ]]; then
+            echo " First client:       $node_client"
+            echo " VPN address:        $node_target"
+            echo " Direct link:        $node_direct"
+            echo " Open TCP 443 and UDP 443 in the cloud/host firewall."
+            echo " Stable one-click invite links need HTTPS: reinstall with --domain HOST."
         fi
         if [[ $access == ip ]]; then
             echo " Not reachable? Open TCP $panel_port in the cloud/host firewall,"

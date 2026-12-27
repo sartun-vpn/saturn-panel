@@ -39,14 +39,16 @@ type inbound struct {
 }
 
 type client struct {
-	Tags       []string
-	MaxHTTP2   uint32
-	QuotaBytes uint64
-	Name       string
-	Login      string // Ed25519 device public key (64 hex)
-	Password   string // Ed25519 device private seed (64 hex)
-	Enabled    bool
-	ExpiresAt  time.Time
+	Tags            []string
+	MaxHTTP2        uint32
+	QuotaBytes      uint64
+	Name            string
+	Login           string // Ed25519 device public key (64 hex)
+	Password        string // Ed25519 device private seed (64 hex)
+	Enabled         bool
+	ExpiresAt       time.Time
+	Share           *shareLink
+	ShareGeneration uint32
 }
 
 type endpoint struct {

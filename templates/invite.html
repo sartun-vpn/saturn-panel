@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Saturn VPN invite</title>
+  <style nonce="{{ nonce }}">
+    :root { color-scheme: light dark; --bg: #f3f4f8; --card: #ffffff; --text: #14161f; --muted: #5c6274; --accent: #5b5bd6; --accent-text: #ffffff; --line: #d9dcea; --warn-bg: #fff4d6; --warn-text: #6b4a00; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0e1016; --card: #171a23; --text: #eef0f7; --muted: #a2a8ba; --accent: #7c7cf5; --accent-text: #0b0c12; --line: #2a2e3c; --warn-bg: #3a2f12; --warn-text: #ffd98a; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 16px; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 460px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .01em; margin-bottom: 18px; }
+    .mark { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--accent); border-left-color: transparent; transform: rotate(-20deg); }
+    h1 { font-size: 1.45rem; margin: 0 0 6px; }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: .92rem; }
+    .warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 10px; padding: 10px 12px; font-size: .9rem; margin-bottom: 14px; }
+    .open { display: block; text-align: center; background: var(--accent); color: var(--accent-text); text-decoration: none; font-weight: 700; font-size: 1.1rem; padding: 16px 18px; border-radius: 12px; margin: 16px 0; }
+    .qr-figure { margin: 0; }
+    .qr-figure svg { display: block; margin: 16px auto 6px; width: min(240px, 75vw); height: auto; border-radius: 12px; background: #fff; }
+    .qr-caption { text-align: center; }
+    .link-row { display: flex; gap: 8px; margin-top: 10px; }
+    .link-row input { flex: 1; min-width: 0; font: .85rem ui-monospace, SFMono-Regular, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); }
+    button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+    button.done { border-color: var(--accent); color: var(--accent); }
+    ol { margin: 12px 0 0; padding-left: 20px; }
+    li { margin-bottom: 8px; }
+    a { color: var(--accent); }
+    footer { margin-top: 18px; font-size: .85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="mark" aria-hidden="true"></span>Saturn VPN</div>
+  <h1>Invitation for {{ client }}</h1>
+  <p class="muted">Server: <strong>{{ host }}</strong></p>
+  {% if not secure %}<p class="warn">This page is not served over HTTPS. One-click links require HTTPS; open the panel through its domain name.</p>{% endif %}
+  <a class="open" href="{{ deep_link }}">Open in Saturn</a>
+  {% if qr_svg %}
+  <figure class="qr-figure">
+    <div role="img" aria-label="QR code for the Saturn invite link">{{ qr_svg|safe }}</div>
+    <figcaption class="muted qr-caption">Scan this code with the Saturn app</figcaption>
+  </figure>
+  {% endif %}
+  <div class="link-row">
+    <input id="share-link" type="text" readonly value="{{ share_url }}" aria-label="Invite link" spellcheck="false">
+    <button type="button" id="copy-link" data-label="Copy">Copy</button>
+  </div>
+  <ol>
+    <li>Install the Saturn app on your device if it is not installed yet:
+      <a href="https://github.com/sartun-vpn/saturn-client-windows/releases/latest">Windows</a>,
+      <a href="https://github.com/sartun-vpn/saturn-client-macos/releases/latest">macOS</a>,
+      <a href="https://github.com/sartun-vpn/saturn-client-android/releases/latest">Android</a>,
+      <a href="https://github.com/sartun-vpn/saturn-client-ios/releases/latest">iOS</a>.
+    </li>
+    <li>Tap <strong>Open in Saturn</strong>, or scan the QR code, or paste the invite link into the app.</li>
+    <li>Connect. The app keeps the profile up to date from this link.</li>
+  </ol>
+  <footer>This link is personal to {{ client }}. Ask the server owner to revoke it if it is shared by mistake.</footer>
+</main>
+<script nonce="{{ nonce }}">
+  (function () {
+    var button = document.getElementById("copy-link");
+    var input = document.getElementById("share-link");
+    if (!button || !input) return;
+    button.addEventListener("click", function () {
+      function done(text) {
+        button.textContent = text;
+        button.classList.add("done");
+        setTimeout(function () { button.textContent = button.dataset.label; button.classList.remove("done"); }, 1800);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(input.value).then(function () { done("Copied"); }, function () {
+          input.select(); document.execCommand("copy"); done("Copied");
+        });
+      } else {
+        input.select();
+        try { document.execCommand("copy"); done("Copied"); } catch (error) { done("Select and copy"); }
+      }
+    });
+  })();
+</script>
+</body>
+</html>
