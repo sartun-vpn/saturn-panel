@@ -2,6 +2,10 @@
 
 Versions are named by publication date: YY.MM.DD.
 
+## 26.12.28
+
+- Use the canonical `saturn-vpn` GitHub organization and `https://saturn-vpn.github.io/` documentation URLs in installers, update checks, invite pages, tests, and package metadata.
+
 ## 26.12.27
 
 - Run on native Saturn v1.0: the panel generates and validates `server.toml`/`devices.toml`, checks `saturn-server check-config` and loopback `/health`, and ships Saturn Endpoint and Client v1.0.0 with Xray 26.11.9. Routing Saturn cascades now emit native Saturn Client v1.0 configs (`[server]` with `sni`, `device_key`, `pin_sha256`, and `[listener.socks]`), and the editor accepts v1 exports.

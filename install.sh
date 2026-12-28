@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repository=https://github.com/sartun-vpn/saturn-panel
-saturn_repository=https://github.com/sartun-vpn/saturn
+repository=https://github.com/saturn-vpn/saturn-panel
+saturn_repository=https://github.com/saturn-vpn/saturn
 panel=/opt/saturn
 endpoint=/opt/saturn/saturn-server
 units=/etc/systemd/system

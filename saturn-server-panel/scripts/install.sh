@@ -48,13 +48,13 @@ endpoint_base=${SATURN_ENDPOINT_BASE_URL:-}
 if [[ -n $panel_tag ]]; then
   [[ $panel_tag =~ ^[A-Za-z0-9._-]+$ ]] || die "Invalid SATURN_PANEL_TAG: $panel_tag"
   [[ -n $panel_base ]] ||
-    panel_base="https://github.com/sartun-vpn/saturn-panel/releases/download/$panel_tag"
+    panel_base="https://github.com/saturn-vpn/saturn-panel/releases/download/$panel_tag"
 fi
 [[ -n $panel_base ]] ||
-  panel_base='https://github.com/sartun-vpn/saturn-panel/releases/latest/download'
+  panel_base='https://github.com/saturn-vpn/saturn-panel/releases/latest/download'
 panel_base=${panel_base%/}
 [[ -n $endpoint_base ]] ||
-  endpoint_base="https://github.com/sartun-vpn/saturn/releases/download/$endpoint_tag"
+  endpoint_base="https://github.com/saturn-vpn/saturn/releases/download/$endpoint_tag"
 endpoint_base=${endpoint_base%/}
 panel_name="saturn-linux-$arch.tar.xz"
 endpoint_name="saturn-linux-$upstream-$endpoint_tag.tar.gz"

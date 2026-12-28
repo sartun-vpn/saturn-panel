@@ -134,4 +134,4 @@ Applying routing validates the compiled Xray configuration, writes `routing.json
 | Panel settings | No | No | Session reissued; path/login changes redirect |
 | saturn update | As required by the release | As required by the release | Yes |
 
-See the pinned [Saturn v1.0 README](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) and [protocol specification](https://github.com/sartun-vpn/saturn/blob/v1.0.0/docs/SPEC.md). For Xray, see [outbounds](https://xtls.github.io/en/config/outbound.html) and [routing](https://xtls.github.io/en/config/routing.html).
+See the pinned [Saturn v1.0 README](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md) and [protocol specification](https://github.com/saturn-vpn/saturn/blob/v1.0.0/docs/SPEC.md). For Xray, see [outbounds](https://xtls.github.io/en/config/outbound.html) and [routing](https://xtls.github.io/en/config/routing.html).

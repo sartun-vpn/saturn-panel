@@ -199,8 +199,8 @@ class SubscriptionTest(unittest.TestCase):
         self.assertIn(f'href="{deep_link}"', page)
         self.assertIn("Open in Saturn", page)
         self.assertIn("<svg", page)
-        self.assertIn("github.com/sartun-vpn/saturn-client-windows/releases", page)
-        self.assertIn("github.com/sartun-vpn/saturn-client-android/releases", page)
+        self.assertIn("github.com/saturn-vpn/saturn-client-windows/releases", page)
+        self.assertIn("github.com/saturn-vpn/saturn-client-android/releases", page)
         self.assertNotIn('href="http://', page)
         self.assertNotIn('src="http://', page)
         csp = response.headers["Content-Security-Policy"]

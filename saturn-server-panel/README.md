@@ -16,14 +16,14 @@ Requirements:
 
 ```bash
 curl -fsSL -o /tmp/saturn-server-panel-install.sh \
-  https://github.com/sartun-vpn/saturn-panel/releases/latest/download/saturn-server-panel-install.sh
+  https://github.com/saturn-vpn/saturn-panel/releases/latest/download/saturn-server-panel-install.sh
 sudo bash /tmp/saturn-server-panel-install.sh
 ```
 
 No arguments are needed. The installer:
 
-1. Downloads `saturn-linux-<arch>.tar.xz` and `saturn-linux-<arch>.tar.xz.sha256` from `https://github.com/sartun-vpn/saturn-panel/releases/latest/download/`, verifies the SHA-256 checksum, extracts the embedded `saturn` binary and checks that it runs.
-2. Downloads `SHA256SUMS.txt` and `saturn-linux-<upstream>-<endpoint_tag>.tar.gz` from `https://github.com/sartun-vpn/saturn/releases/download/<endpoint_tag>` (default tag `v1.0.0`, `upstream` is `x86_64` or `aarch64`), verifies the checksum from `SHA256SUMS.txt`, extracts `saturn-server` and checks that it runs. If the release's checksum list has no entry for the current architecture, the installer stops with the list of available assets.
+1. Downloads `saturn-linux-<arch>.tar.xz` and `saturn-linux-<arch>.tar.xz.sha256` from `https://github.com/saturn-vpn/saturn-panel/releases/latest/download/`, verifies the SHA-256 checksum, extracts the embedded `saturn` binary and checks that it runs.
+2. Downloads `SHA256SUMS.txt` and `saturn-linux-<upstream>-<endpoint_tag>.tar.gz` from `https://github.com/saturn-vpn/saturn/releases/download/<endpoint_tag>` (default tag `v1.0.0`, `upstream` is `x86_64` or `aarch64`), verifies the checksum from `SHA256SUMS.txt`, extracts `saturn-server` and checks that it runs. If the release's checksum list has no entry for the current architecture, the installer stops with the list of available assets.
 3. Creates the unprivileged `saturn-server-panel` system user, installs `/opt/saturn-server-panel/{saturn,saturn-server}`, the `saturn-server-panel.service` systemd unit, the `/usr/local/bin/saturn` CLI symlink, a free loopback port from `8080` to `8180`, and initializes `/var/lib/saturn-server-panel`.
 4. Starts the service and waits until `http://127.0.0.1:<port>/login` responds and the service is active. If a fresh installation fails, it stops and removes the unit, symlink, files, state and system user/group it created. The lock file `/run/saturn-server-panel-install.lock` is reused by later runs and does not block reinstallation.
 
@@ -74,10 +74,10 @@ Re-run the same one-command install (or the local archive command) with the new 
 
 ### Environment overrides (forks and tests)
 
-- `SATURN_PANEL_TAG` — panel release tag; when set and no base URL is given, panel assets are fetched from `https://github.com/sartun-vpn/saturn-panel/releases/download/<tag>/`.
+- `SATURN_PANEL_TAG` — panel release tag; when set and no base URL is given, panel assets are fetched from `https://github.com/saturn-vpn/saturn-panel/releases/download/<tag>/`.
 - `SATURN_PANEL_BASE_URL` (or alias `BASE_URL`) — base URL containing `saturn-linux-<arch>.tar.xz` and `.sha256`.
 - `SATURN_ENDPOINT_TAG` — Saturn Endpoint release tag, default `v1.0.0`.
-- `SATURN_ENDPOINT_BASE_URL` — base URL containing `SHA256SUMS.txt`, `saturn-linux-<upstream>-<tag>.tar.gz`; default `https://github.com/sartun-vpn/saturn/releases/download/<tag>`.
+- `SATURN_ENDPOINT_BASE_URL` — base URL containing `SHA256SUMS.txt`, `saturn-linux-<upstream>-<tag>.tar.gz`; default `https://github.com/saturn-vpn/saturn/releases/download/<tag>`.
 
 ### Next steps: public share links
 

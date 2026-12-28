@@ -303,11 +303,11 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(raised.exception.code, 1)
         self.assertIn("Node setup failed: Setup cannot overwrite", error.getvalue())
 
-    def test_installer_targets_sartun_releases_and_real_archive_names(self):
+    def test_installer_targets_saturn_releases_and_real_archive_names(self):
         script = (PANEL_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertNotIn("saturn-vpn", script)
-        self.assertIn("https://github.com/sartun-vpn/saturn-panel", script)
-        self.assertIn("https://github.com/sartun-vpn/saturn", script)
+        self.assertNotIn("sar" + "tun-vpn", script)
+        self.assertIn("https://github.com/saturn-vpn/saturn-panel", script)
+        self.assertIn("https://github.com/saturn-vpn/saturn", script)
         self.assertIn('saturn_asset="saturn-linux-$architecture-$endpoint_tag.tar.gz"', script)
         self.assertIn("SHA256SUMS.txt", script)
         self.assertIn("release_checksum()", script)
@@ -323,8 +323,8 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Stable one-click invite links need HTTPS", script)
         self.assertIn("not publish $saturn_asset", script)
         self.assertIn("{auth,backend,backups,certificates,ed25519_util,routing}.py", script)
-        self.assertEqual(updates.REPOSITORY, "https://github.com/sartun-vpn/saturn-panel")
-        self.assertEqual(updates.LATEST, "https://api.github.com/repos/sartun-vpn/saturn-panel/releases/latest")
+        self.assertEqual(updates.REPOSITORY, "https://github.com/saturn-vpn/saturn-panel")
+        self.assertEqual(updates.LATEST, "https://api.github.com/repos/saturn-vpn/saturn-panel/releases/latest")
 
     def test_systemd_units_and_diagnostics_paths(self):
         endpoint_unit = (PANEL_DIR / "systemd" / "saturn-endpoint.service").read_text(encoding="utf-8")
@@ -363,13 +363,13 @@ class InstallTest(unittest.TestCase):
         self.assertIn("backend.endpoint_metrics_address()", https_smoke)
         self.assertNotIn("tomllib", https_smoke)
         readme = (PANEL_DIR / "README.md").read_text(encoding="utf-8")
-        self.assertIn("sartun-vpn/saturn-panel", readme)
+        self.assertIn("saturn-vpn/saturn-panel", readme)
         self.assertIn("https://HOST/s/<token>", readme)
         self.assertIn("--no-auto-node", readme)
         self.assertIn("Revoke invite link", readme)
         self.assertNotIn("Endpoint v1.3.1", readme)
         self.assertNotIn("Saturn Client v1.3.0", readme)
-        self.assertNotIn("github.com/saturn-vpn/saturn-panel/releases/latest/download", readme)
+        self.assertNotIn("github.com/" + "sar" + "tun-vpn/saturn-panel/releases/latest/download", readme)
 
     def test_shell_scripts_pass_syntax_check(self):
         candidates = [Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git" / "bin" / "bash.exe",

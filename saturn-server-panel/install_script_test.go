@@ -21,7 +21,7 @@ func TestInstallScriptContract(t *testing.T) {
 		"29fd330eafab37eb8ab668dcbd57aa8f99b46e26b268e5dc9b416a483fadca97",
 		"b82795893d50ea1ffe92fe5712d14282a024e87ee968cca25afdc4cb0aae6238",
 		"saturn-v1.0.0-linux-",
-		"github.com/saturn-vpn",
+		"github.com/sar" + "tun-vpn",
 	} {
 		if strings.Contains(script, stale) {
 			t.Fatalf("install.sh still contains stale value %q", stale)
@@ -29,8 +29,8 @@ func TestInstallScriptContract(t *testing.T) {
 	}
 	required := []string{
 		"[[ $# -le 1 ]]",
-		"https://github.com/sartun-vpn/saturn-panel/releases/latest/download",
-		"https://github.com/sartun-vpn/saturn/releases/download/$endpoint_tag",
+		"https://github.com/saturn-vpn/saturn-panel/releases/latest/download",
+		"https://github.com/saturn-vpn/saturn/releases/download/$endpoint_tag",
 		"SATURN_PANEL_TAG",
 		"SATURN_PANEL_BASE_URL",
 		"BASE_URL",

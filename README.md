@@ -1,25 +1,25 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/sartun-vpn/.github/main/assets/banners/saturn-panel.svg" alt="saturn-panel Banner" width="100%" />
+  <img src="https://raw.githubusercontent.com/saturn-vpn/.github/main/assets/banners/saturn-panel.svg" alt="saturn-panel Banner" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/sartun-vpn/saturn-panel/actions/workflows/ci.yml"><img src="https://github.com/sartun-vpn/saturn-panel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/sartun-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/sartun-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
-  <a href="https://github.com/sartun-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/sartun-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
-  <a href="https://sartun-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-sartun-vpn.github.io-8B5CF6" alt="Documentation" /></a>
+  <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
+  <a href="https://github.com/saturn-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/saturn-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
+  <a href="https://saturn-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-saturn-vpn.github.io-8B5CF6" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 License" /></a>
 </p>
 
 <p align="center">
-  <a href="https://sartun-vpn.github.io/">Home</a> ·
-  <a href="https://sartun-vpn.github.io/panel/">Panel Docs</a> ·
-  <a href="https://sartun-vpn.github.io/panel/go-server-panel">Go Server Panel</a> ·
-  <a href="https://sartun-vpn.github.io/panel/api-reference">REST API</a> ·
-  <a href="https://github.com/sartun-vpn/saturn">SATURN</a> ·
-  <a href="https://github.com/sartun-vpn/saturn-client-windows">Windows</a> ·
-  <a href="https://github.com/sartun-vpn/saturn-client-macos">macOS</a> ·
-  <a href="https://github.com/sartun-vpn/saturn-client-android">Android</a> ·
-  <a href="https://github.com/sartun-vpn/saturn-client-ios">iOS</a>
+  <a href="https://saturn-vpn.github.io/">Home</a> ·
+  <a href="https://saturn-vpn.github.io/panel/">Panel Docs</a> ·
+  <a href="https://saturn-vpn.github.io/panel/go-server-panel">Go Server Panel</a> ·
+  <a href="https://saturn-vpn.github.io/panel/api-reference">REST API</a> ·
+  <a href="https://github.com/saturn-vpn/saturn">SATURN</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-windows">Windows</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-macos">macOS</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-android">Android</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-ios">iOS</a>
 </p>
 
 # saturn-panel
@@ -33,7 +33,7 @@ Requires systemd and Python 3.9 or later on Debian or Ubuntu, on x86-64 (ARM64 o
 1. Run one command on the server. On a fresh install it also creates the first node and the first client `owner`, starts Saturn Endpoint (v1.0.0) and verifies its `check-config` and loopback `/health`:
 
    ```bash
-   curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/sartun-vpn/saturn-panel/releases/latest/download/bootstrap.sh
+   curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/saturn-vpn/saturn-panel/releases/latest/download/bootstrap.sh
    sudo bash /tmp/saturn-bootstrap.sh
    ```
 
@@ -134,7 +134,7 @@ git tag -a 26.11.26 -m "saturn 26.11.26"
 git push origin 26.11.26
 ```
 
-The **Release** workflow verifies that the tag matches the publication date, reruns the checks, and publishes the archive, SHA-256 checksum, bootstrap script, and compatibility metadata. Run `bash scripts/package.sh` to build the archive locally; it ships minified sources without documentation files. Published artifacts are available from [GitHub Releases](https://github.com/sartun-vpn/saturn-panel/releases).
+The **Release** workflow verifies that the tag matches the publication date, reruns the checks, and publishes the archive, SHA-256 checksum, bootstrap script, and compatibility metadata. Run `bash scripts/package.sh` to build the archive locally; it ships minified sources without documentation files. Published artifacts are available from [GitHub Releases](https://github.com/saturn-vpn/saturn-panel/releases).
 
 ## Dashboard
 
@@ -161,7 +161,7 @@ To switch to an existing credentials or filter file, change only its path in `vp
 
 The installer stops if it finds an unmanaged `saturn.service`. To migrate an existing installation, back it up, move the configuration and certificates into `/etc/saturn`, verify the paths and permissions for `saturn`, then retire the old service before installing. Reinstalling preserves the endpoint configuration, admin account, routing settings, and uploaded geodata files.
 
-[Saturn README](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) | [Saturn protocol specification](https://github.com/sartun-vpn/saturn/blob/v1.0.0/docs/SPEC.md)
+[Saturn README](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md) | [Saturn protocol specification](https://github.com/saturn-vpn/saturn/blob/v1.0.0/docs/SPEC.md)
 
 ## Routing and cascades
 
@@ -180,7 +180,7 @@ Upload additional Xray `.dat` databases under **Geodata files**. An optional SHA
 
 Xray receives the destination address, port, and hostname when available. Rules apply to all clients through the shared SOCKS5 inbound. Use IP rules for connections without an available hostname. UDP support depends on the outbound. HTTP proxies handle TCP.
 
-[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client CLI](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md)
+[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client CLI](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md)
 
 ## Design references
 
@@ -189,4 +189,4 @@ Xray receives the destination address, port, and hostname when available. Rules 
 | [agentsys-client](https://github.com/smoothie-ws/agentsys-client) | The interface style: borderless controls, derived tones, rounded highlights, dark and light themes. |
 | [wg-easy](https://github.com/wg-easy/wg-easy) | The client list is the landing page, and exports are available from each client's actions. |
 | [3x-ui](https://github.com/MHSanaei/3x-ui/blob/main/docs/content/docs/en/operations/outbounds-routing.mdx) | Named outbounds, ordered rules, geodata, and advanced editing. |
-| [Saturn v1.0 node](https://github.com/sartun-vpn/saturn/blob/v1.0.0/README.md) | saturn preserves the panel TOML files, generates `server.toml`/`devices.toml` for `saturn-server`, and sends traffic through one SOCKS5 outbound to a separate router. |
+| [Saturn v1.0 node](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md) | saturn preserves the panel TOML files, generates `server.toml`/`devices.toml` for `saturn-server`, and sends traffic through one SOCKS5 outbound to a separate router. |
