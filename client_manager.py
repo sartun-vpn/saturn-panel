@@ -15,13 +15,11 @@ LIMIT_FIELDS = {"max_http2_conns": "HTTP/1.1 and HTTP/2 limit", "max_http3_conns
 METRICS_LIMIT = 4 * 1024 * 1024
 
 def client_statistics(vpn):
-    metrics = vpn.get("metrics")
-    protocols = vpn.get("listen_protocols")
-    if (not isinstance(metrics, dict) or metrics.get("per_client_metrics") is not True
-            or not isinstance(protocols, dict) or "http1" not in protocols):
+    raw_address = b.endpoint_metrics_address(vpn)
+    if not raw_address:
         return None
     try:
-        interface, port = metrics.get("address", "127.0.0.1:1987").rsplit(":", 1)
+        interface, port = raw_address.rsplit(":", 1)
         address = ip_address(interface.strip("[]"))
         if not address.is_loopback or not 1 <= int(port) <= 65535:
             return None

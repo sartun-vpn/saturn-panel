@@ -355,6 +355,32 @@ func (p *panel) handler() http.Handler {
 				return
 			}
 		}
+		if upload {
+			p.mu.Lock()
+			if !adminAllowed(p.data.AdminNetworks, r.RemoteAddr) {
+				p.mu.Unlock()
+				http.Error(w, "Connection address is not allowed", 403)
+				return
+			}
+			cookie, err := r.Cookie("saturn_session")
+			s, ok := session{}, false
+			if err == nil {
+				s, ok = p.sessions[cookie.Value]
+			}
+			if !ok || !s.until.After(time.Now()) {
+				p.mu.Unlock()
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			p.mu.Unlock()
+
+			r.Body = http.MaxBytesReader(w, r.Body, maxBackupBytes+65536)
+			if err := r.ParseMultipartForm(0); err != nil {
+				http.Error(w, "Missing or oversized backup upload", 400)
+				return
+			}
+			defer r.MultipartForm.RemoveAll()
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if sharePath {
@@ -379,14 +405,6 @@ func (p *panel) handler() http.Handler {
 			return
 		}
 		s := p.sessions[cookie.Value]
-		if upload {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBackupBytes+65536)
-			if err := r.ParseMultipartForm(0); err != nil {
-				http.Error(w, "Missing or oversized backup upload", 400)
-				return
-			}
-			defer r.MultipartForm.RemoveAll()
-		}
 		if r.Method == "POST" && subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(s.csrf)) != 1 {
 			http.Error(w, "Invalid form token", 403)
 			return
@@ -479,7 +497,10 @@ func (p *panel) login(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	actual := hashPassword(password, salt)
 	p.mu.Lock()
-	if subtle.ConstantTimeCompare(actual, expectedHash) != 1 || r.PostForm.Get("login") != expectedLogin {
+	unchanged := subtle.ConstantTimeCompare(p.data.Hash, expectedHash) == 1 &&
+		subtle.ConstantTimeCompare(p.data.Salt, salt) == 1 &&
+		p.data.Login == expectedLogin
+	if !unchanged || subtle.ConstantTimeCompare(actual, expectedHash) != 1 || r.PostForm.Get("login") != expectedLogin {
 		p.recordAudit("sign_in.failed", "")
 		render(w, 401, page{View: "login", TOTPEnabled: p.data.TOTPSecret != "", Error: "Invalid sign-in details."})
 		return

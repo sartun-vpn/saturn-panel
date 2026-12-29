@@ -98,7 +98,16 @@ class PanelFixesTest(unittest.TestCase):
                 'listen_address = "127.0.0.1:4433"\n'
                 'credentials_file = "clients.toml"\n'
                 'allow_private_network_connections = false\n'
-                '[metrics]\naddress = "127.0.0.1:1987"\nper_client_metrics = true\n',
+                'connection_establishment_timeout_secs = 15\n'
+                'tcp_connections_timeout_secs = 600\n'
+                'udp_connections_timeout_secs = 120\n'
+                'default_max_http3_conns_per_client = 5\n'
+                '[listen_protocols.http2]\n'
+                '[listen_protocols.quic]\n'
+                '[reverse_proxy]\n'
+                'server_address = "127.0.0.1:9000"\n'
+                'path_mask = "/"\n'
+                '[metrics]\naddress = "127.0.0.1:1987"\n',
                 encoding="utf-8",
             )
             hosts_path.write_text(
@@ -106,7 +115,8 @@ class PanelFixesTest(unittest.TestCase):
                 encoding="utf-8",
             )
             creds_path.write_text(
-                '[[client]]\nusername = "alice"\npassword = "secret-password"\n',
+                '[[client]]\nusername = "alice"\npassword = "secret-password"\nmax_http2_conns = 7\n'
+                '[[client]]\nusername = "bob"\npassword = "secret-password-2"\n',
                 encoding="utf-8",
             )
             with patch.object(backend, "CONFIG", cfg_dir), \
@@ -121,9 +131,19 @@ class PanelFixesTest(unittest.TestCase):
                 parsed_server = tomlkit.parse(out_server.read_text(encoding="utf-8"))
                 parsed_devices = tomlkit.parse(out_devices.read_text(encoding="utf-8"))
                 self.assertEqual(parsed_server["listen_udp"], "127.0.0.1:4433")
+                self.assertEqual(parsed_server["alpn_tcp"], ["h2"])
+                self.assertEqual(parsed_server["alpn_quic"], ["h3", "saturn/1"])
                 self.assertEqual(parsed_server["tls"]["sni"], "vpn.example.com")
+                self.assertEqual(parsed_server["egress"]["connect_timeout_ms"], 15000)
+                self.assertEqual(parsed_server["egress"]["idle_timeout_secs"], 120)
+                self.assertEqual(parsed_server["decoy"]["mode"], "proxy")
+                self.assertEqual(parsed_server["decoy"]["upstream"], "127.0.0.1:9000")
                 self.assertEqual(parsed_server["metrics"]["listen"], "127.0.0.1:1987")
+                self.assertNotIn("auth_token", parsed_server["metrics"])
                 self.assertEqual(parsed_devices["devices"][0]["name"], "alice")
+                self.assertEqual(parsed_devices["devices"][0]["max_sessions"], 7)
+                self.assertEqual(parsed_devices["devices"][1]["name"], "bob")
+                self.assertEqual(parsed_devices["devices"][1]["max_sessions"], 5)
                 self.assertEqual(len(parsed_devices["devices"][0]["public_key"]), 64)
 
                 cmd = backend.endpoint_command({"loglvl": "info"})
@@ -150,10 +170,10 @@ class PanelFixesTest(unittest.TestCase):
                         timeout=15,
                     )
                     self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
-                    self.assertIn("ok: 1 device(s)", proc.stdout)
+                    self.assertIn("ok: 2 device(s)", proc.stdout)
 
-        # client_statistics must accept saturn-server's "name" field as well as "username".
-        vpn = {"metrics": {"per_client_metrics": True, "address": "127.0.0.1:1987"}, "listen_protocols": {"http1": {}}}
+        # client_statistics must accept saturn-server's "name" field without requiring http1/per_client_metrics.
+        vpn = {"metrics": {"address": "127.0.0.1:1987"}}
         with patch("client_manager.HTTPConnection") as connect:
             response = connect.return_value.getresponse.return_value.__enter__.return_value
             response.status = 200
@@ -162,6 +182,224 @@ class PanelFixesTest(unittest.TestCase):
             ]).encode()
             stats = client_statistics(vpn)
             self.assertEqual(stats, {"alice": {"sessions": 2, "inbound": 512, "outbound": 256, "ip": "127.0.0.1"}})
+
+    def test_run_endpoint_acquires_configuration_lock_before_execv(self):
+        import contextlib
+        import sys
+        events = []
+
+        @contextlib.contextmanager
+        def fake_lock():
+            events.append("enter")
+            try:
+                yield
+            finally:
+                events.append("exit")
+
+        def fake_execv(exe, cmd):
+            events.append(("execv", exe, cmd))
+            raise SystemExit(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)
+            with patch.object(sys, "argv", ["app.py", "--run-endpoint"]), \
+                    patch.object(backend, "CONFIG", cfg), \
+                    patch.object(backend, "configuration_change", fake_lock), \
+                    patch.object(panel_app, "read_vpn", return_value={"listen_address": "127.0.0.1:443"}), \
+                    patch.object(backend, "check_clients"), \
+                    patch.object(backend, "sync_saturn_configs"), \
+                    patch.object(backend, "verify_endpoint_config"), \
+                    patch.object(backend, "endpoint_command", return_value=["saturn-server", "--config", "server.toml"]), \
+                    patch.object(os, "chdir"), \
+                    patch.object(os, "execv", side_effect=fake_execv):
+                with self.assertRaises(SystemExit):
+                    panel_app.main()
+        self.assertEqual(events[0:2], ["enter", "exit"])
+        self.assertEqual(events[2][0], "execv")
+
+    def test_save_settings_rejects_invalid_and_wildcard_public_addresses(self):
+        import re
+        from werkzeug.security import generate_password_hash
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            settings_path = state / "panel.json"
+            config = {"path": "/saturn", "secret": "test-secret", "username": "admin", "address": "",
+                      "secure_cookie": False, "ip_allowlist": [],
+                      "password_hash": generate_password_hash("correct-password", method="pbkdf2:sha256:1000")}
+            backend.write_json(settings_path, config)
+            with patch.object(backend, "STATE", state), \
+                    patch.object(panel_app, "SETTINGS", settings_path), \
+                    patch.object(panel_app, "_settings_cache", None), \
+                    patch.dict(panel_app.app.config, SECRET_KEY="test-secret"):
+                client = panel_app.app.test_client()
+                login_page = client.get("/saturn/login")
+                csrf = re.search(rb'name="csrf" value="([^"]+)"', login_page.data)[1].decode()
+                client.post("/saturn/login", data={"csrf": csrf, "username": "admin", "password": "correct-password"})
+                page = client.get("/saturn/settings")
+                csrf = re.search(rb'name="csrf" value="([^"]+)"', page.data)[1].decode()
+                for bad in ("0.0.0.0:443", "[::]:443", "not-a-host", "vpn.example.com", "2001:db8::1:443"):
+                    resp = client.post("/saturn/settings", data={
+                        "csrf": csrf, "path": "/saturn", "username": "admin",
+                        "address": bad, "current_password": "correct-password",
+                    }, follow_redirects=True)
+                    self.assertIn(b"error", resp.data, bad)
+                    self.assertEqual(panel_app.settings()["address"], "")
+                ok = client.post("/saturn/settings", data={
+                    "csrf": csrf, "path": "/saturn", "username": "admin",
+                    "address": "vpn.example.com:8443", "current_password": "correct-password",
+                }, follow_redirects=True)
+                self.assertEqual(ok.status_code, 200)
+                self.assertEqual(panel_app.settings()["address"], "vpn.example.com:8443")
+
+    def test_sqlite_errors_in_login_and_dashboard_do_not_crash(self):
+        import re
+        import sqlite3
+        from werkzeug.security import generate_password_hash
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            settings_path = state / "panel.json"
+            config = {"path": "/saturn", "secret": "test-secret", "username": "admin", "address": "",
+                      "secure_cookie": False, "ip_allowlist": [],
+                      "password_hash": generate_password_hash("correct-password", method="pbkdf2:sha256:1000")}
+            backend.write_json(settings_path, config)
+            with patch.object(backend, "STATE", state), \
+                    patch.object(panel_app, "SETTINGS", settings_path), \
+                    patch.object(panel_app, "_settings_cache", None), \
+                    patch.dict(panel_app.app.config, SECRET_KEY="test-secret"):
+                client = panel_app.app.test_client()
+                login_page = client.get("/saturn/login")
+                csrf = re.search(rb'name="csrf" value="([^"]+)"', login_page.data)[1].decode()
+                with patch.object(panel_app.auth, "reserve_attempt", side_effect=sqlite3.OperationalError("locked")):
+                    resp = client.post("/saturn/login", data={"csrf": csrf, "username": "admin", "password": "correct-password"})
+                    self.assertEqual(resp.status_code, 503)
+                client.post("/saturn/login", data={"csrf": csrf, "username": "admin", "password": "correct-password"})
+                with patch.object(panel_app, "history", side_effect=sqlite3.DatabaseError("corrupt")), \
+                        patch.object(backend, "VPN", state / "vpn.toml"), \
+                        patch.object(backend, "HOSTS", state / "hosts.toml"):
+                    dash = client.get("/saturn/")
+                    self.assertEqual(dash.status_code, 200)
+
+    def test_certificates_path_enforces_allowed_roots_and_orphan_pem_cleanup(self):
+        import certificates as tls
+        import shutil
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            cfg = root / "etc"
+            state = root / "state"
+            outside = root / "outside.pem"
+            cfg.mkdir()
+            state.mkdir()
+            outside.write_text("secret", encoding="utf-8")
+            with patch.object(backend, "CONFIG", cfg), patch.object(backend, "STATE", state):
+                with self.assertRaisesRegex(ValueError, "must reside inside"):
+                    tls.path(str(outside))
+                with self.assertRaisesRegex(ValueError, "must reside inside"):
+                    tls.path("../outside.pem")
+                inside = cfg / "cert.pem"
+                inside.write_text("pem", encoding="utf-8")
+                self.assertEqual(tls.path("cert.pem"), inside)
+                acme_cert = state / "acme" / "config" / "cert.pem"
+                acme_cert.parent.mkdir(parents=True)
+                acme_cert.write_text("pem", encoding="utf-8")
+                self.assertEqual(tls.path(str(acme_cert)), acme_cert)
+                if shutil.which("openssl"):
+                    vpn = cfg / "vpn.toml"
+                    hosts = cfg / "hosts.toml"
+                    vpn.write_text('listen_address = "127.0.0.1:443"\n', encoding="utf-8")
+                    old_cert = cfg / ("tls-" + "a" * 24 + "-chain.pem")
+                    old_key = cfg / ("tls-" + "a" * 24 + "-key.pem")
+                    old_cert.write_text("old", encoding="utf-8")
+                    old_key.write_text("old", encoding="utf-8")
+                    hosts.write_text(
+                        f'[[main_hosts]]\nhostname = "a.example"\ncert_chain_path = "{old_cert.name}"\nprivate_key_path = "{old_key.name}"\n',
+                        encoding="utf-8",
+                    )
+                    new_cert, new_key = root / "new-cert.pem", root / "new-key.pem"
+                    backend.command(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3",
+                                     "-subj", "/CN=b.example", "-addext", "subjectAltName=DNS:b.example",
+                                     "-out", str(new_cert), "-keyout", str(new_key)])
+                    with patch.object(backend, "VPN", vpn), patch.object(backend, "HOSTS", hosts), \
+                            patch.object(backend, "service"), patch.object(backend, "service_state", return_value="inactive"), \
+                            patch.object(backend, "active_endpoint"), \
+                            patch.dict(panel_app.app.config, SECRET_KEY="secret"):
+                        data = {
+                            "revision": panel_app.revision(backend.read(hosts)),
+                            "operation": "edit", "source": "main_hosts", "group": "main_hosts",
+                            "index": "0", "hostname": "b.example",
+                            "certificate": (BytesIO(new_cert.read_bytes()), "cert.pem"),
+                            "private_key": (BytesIO(new_key.read_bytes()), "key.pem"),
+                        }
+                        with panel_app.app.test_request_context("/tls", method="POST", data=data):
+                            self.assertEqual(panel_app.update_tls_host().status_code, 302)
+                    self.assertFalse(old_cert.exists())
+                    self.assertFalse(old_key.exists())
+
+    def test_post_auth_rate_limit_and_waitress_loopback_proxy_and_js_minify(self):
+        import re
+        from werkzeug.security import generate_password_hash
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import minify
+
+        # Minify JS preserves regex literals containing // and /* while stripping comments.
+        sample_js = 'const re = /https?:\\/\\/[^/]+\\/*/gi; // trailing\nconst x = 10 / 2; /* block */\n'
+        minified = minify.minify_js(sample_js)
+        self.assertIn("/https?:\\/\\/[^/]+\\/*/gi", minified)
+        self.assertNotIn("trailing", minified)
+        self.assertNotIn("block", minified)
+
+        # Waitress loopback_proxy_app trusts 127.0.0.1 and ::1, clears untrusted.
+        captured = {}
+        def inner(environ, start_response):
+            captured["remote"] = environ.get("REMOTE_ADDR")
+            captured["scheme"] = environ.get("wsgi.url_scheme")
+            captured["xff"] = environ.get("HTTP_X_FORWARDED_FOR")
+            start_response("200 OK", [])
+            return [b"ok"]
+
+        wrapped = panel_app.loopback_proxy_app(inner)
+        for peer, expect_remote, expect_scheme, expect_xff in (
+            ("127.0.0.1", "203.0.113.9", "https", "203.0.113.9"),
+            ("::1", "203.0.113.9", "https", "203.0.113.9"),
+            ("198.51.100.5", "198.51.100.5", "http", None),
+        ):
+            captured.clear()
+            env = {"REMOTE_ADDR": peer, "wsgi.url_scheme": "http",
+                   "HTTP_X_FORWARDED_FOR": "203.0.113.9", "HTTP_X_FORWARDED_PROTO": "https"}
+            wrapped(env, lambda status, hdrs: None)
+            self.assertEqual((captured["remote"], captured["scheme"], captured["xff"]),
+                             (expect_remote, expect_scheme, expect_xff), peer)
+
+        # Post-auth current_password rate limiting returns 429 after LIMIT failures.
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            settings_path = state / "panel.json"
+            config = {"path": "/saturn", "secret": "test-secret", "username": "admin", "address": "",
+                      "secure_cookie": False, "ip_allowlist": [],
+                      "password_hash": generate_password_hash("correct-password", method="pbkdf2:sha256:1000")}
+            backend.write_json(settings_path, config)
+            with patch.object(backend, "STATE", state), \
+                    patch.object(panel_app, "SETTINGS", settings_path), \
+                    patch.object(panel_app, "_settings_cache", None), \
+                    patch.dict(panel_app.app.config, SECRET_KEY="test-secret"):
+                client = panel_app.app.test_client()
+                login_page = client.get("/saturn/login")
+                csrf = re.search(rb'name="csrf" value="([^"]+)"', login_page.data)[1].decode()
+                client.post("/saturn/login", data={"csrf": csrf, "username": "admin", "password": "correct-password"})
+                csrf = re.search(rb'name="csrf" value="([^"]+)"', client.get("/saturn/settings").data)[1].decode()
+                for _ in range(panel_app.auth.LIMIT):
+                    resp = client.post("/saturn/sessions/revoke", data={"csrf": csrf, "current_password": "wrong"})
+                    self.assertEqual(resp.status_code, 302)
+                limited = client.post("/saturn/sessions/revoke", data={"csrf": csrf, "current_password": "wrong"})
+                self.assertEqual(limited.status_code, 429)
+
+    def test_clients_template_omits_unsupported_legacy_export_fields(self):
+        tpl = (Path(__file__).resolve().parents[1] / "templates" / "clients.html").read_text(encoding="utf-8")
+        for legacy in ("subscription-url", "client-random-prefix", "client-random-auth-key", "subscription-only"):
+            self.assertNotIn(legacy, tpl)
+        endpoint_tpl = (Path(__file__).resolve().parents[1] / "templates" / "endpoint.html").read_text(encoding="utf-8")
+        self.assertIn('name="public_address"', endpoint_tpl)
 
 
 if __name__ == "__main__":

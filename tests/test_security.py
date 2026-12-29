@@ -123,3 +123,44 @@ class SecurityTest(unittest.TestCase):
             response = client.post("/saturn/sessions/revoke", environ_overrides=address,
                                    data={"current_password": "correct", "csrf": field(page, "csrf")})
         self.assertEqual(response.status_code, 403)
+
+    def test_mfa_disable_rate_limits_wrong_totp_even_with_valid_password(self):
+        secret = auth.new_totp_secret()
+        key = base64.b32decode(secret)
+        self.config["totp_secret"] = secret
+        panel.b.write_json(self.settings, self.config)
+        client = panel.app.test_client()
+        with patch.object(auth, "time", SimpleNamespace(time=lambda: 3000)):
+            self.assertEqual(self.login(client, auth.totp_code(key, 100)).status_code, 302)
+            csrf = field(client.get("/saturn/settings", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}), "csrf")
+            for attempt in range(auth.LIMIT):
+                wrong_code = f"{attempt:06d}"
+                if wrong_code == auth.totp_code(key, 100):
+                    wrong_code = "999999"
+                resp = client.post(
+                    "/saturn/mfa",
+                    environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
+                    data={"csrf": csrf, "operation": "disable", "current_password": "correct", "code": wrong_code},
+                )
+                self.assertEqual(resp.status_code, 302, f"attempt {attempt}")
+            limited = client.post(
+                "/saturn/mfa",
+                environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
+                data={"csrf": csrf, "operation": "disable", "current_password": "correct", "code": "000000"},
+            )
+            self.assertEqual(limited.status_code, 429)
+
+    def test_auth_connect_closes_handle_on_pragma_failure(self):
+        import sqlite3
+        class FakeConn:
+            def __init__(self):
+                self.closed = False
+            def execute(self, sql, *args):
+                raise sqlite3.OperationalError("database is locked")
+            def close(self):
+                self.closed = True
+        fake = FakeConn()
+        with patch.object(auth.sqlite3, "connect", return_value=fake):
+            with self.assertRaises(sqlite3.OperationalError):
+                auth._connect(self.state / "broken.sqlite3")
+        self.assertTrue(fake.closed)

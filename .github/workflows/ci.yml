@@ -24,6 +24,16 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q ./*.py
+      - name: Verify minified package tests and assets
+        run: |
+          stage=$(mktemp -d)
+          python scripts/minify.py . "$stage"
+          cp VERSION requirements.txt install.sh README.md "$stage/"
+          cp -r tests scripts "$stage/"
+          python -m compileall -q "$stage"/*.py
+          (cd "$stage" && python -m unittest discover -s tests -v)
+          for js in "$stage"/static/*.js; do node --check "$js"; done
+          rm -rf "$stage"
       - run: |
           bash -n install.sh
           bash -n scripts/package.sh

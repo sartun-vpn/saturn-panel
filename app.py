@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -31,6 +32,8 @@ from flask.sessions import SecureCookieSessionInterface
 from itsdangerous import BadData, URLSafeTimedSerializer
 from tomlkit.exceptions import ParseError
 from waitress import serve
+from waitress.proxy_headers import proxy_headers_middleware
+from werkzeug.exceptions import HTTPException as WerkzeugHTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import backend as b
@@ -55,7 +58,7 @@ HOST_TYPES = {"main_hosts": "VPN", "ping_hosts": "Health check",
               "speedtest_hosts": "Speed test", "reverse_proxy_hosts": "Reverse proxy"}
 SERVICE_UNITS = {b.ENDPOINT_UNIT: "Saturn Endpoint", b.ROUTER_UNIT: "Xray routing"}
 FILE_KEYS = ("vpn", "hosts", "credentials", "rules")
-OPERATION_ERRORS = (ValueError, ParseError, OSError, RuntimeError, subprocess.TimeoutExpired)
+OPERATION_ERRORS = (ValueError, ParseError, OSError, RuntimeError, subprocess.TimeoutExpired, sqlite3.Error)
 app = Flask(__name__)
 app.config.update(MAX_CONTENT_LENGTH=64 * 1024 * 1024, MAX_FORM_MEMORY_SIZE=4 * 1024 * 1024,
                   SESSION_COOKIE_HTTPONLY=True,
@@ -304,7 +307,7 @@ def action(page):
             except OPERATION_ERRORS as error:
                 request.environ["saturn.action_failed"] = True
                 if function.__name__ == "setup_endpoint":
-                    fields = ("hostname", "bind", "port", "username", "cert_chain_path", "private_key_path", "acme_email")
+                    fields = ("hostname", "bind", "port", "username", "public_address", "cert_chain_path", "private_key_path", "acme_email")
                     session["setup_form"] = {key: value for key in fields
                                              if len((value := request.form.get(key, "")).encode("utf-8")) <= 254}
                     session["setup_form"].update({key: bool(request.form.get(key)) for key in ("quic", "acme_terms")})
@@ -346,7 +349,12 @@ def login():
     if request.method == "POST":
         address = request.remote_addr or "unknown"
         database = b.STATE / "sign-in.sqlite3"
-        if delay := auth.reserve_attempt(database, address):
+        try:
+            delay = auth.reserve_attempt(database, address)
+        except sqlite3.Error as error:
+            app.logger.warning("Sign-in database unavailable: %s", error)
+            return render_template("login.html", error="Sign-in state is temporarily unavailable. Try again shortly."), 503
+        if delay:
             activity.record("sign_in", "rejected", address)
             return render_template("login.html", error="Too many attempts. Try again in a minute."), 429, {
                 "Retry-After": str(delay),
@@ -358,11 +366,21 @@ def login():
         password_ok = len(password) <= 256 and check_password_hash(config["password_hash"], password)
         username_ok = hmac.compare_digest(config["username"].encode(), request.form.get("username", "").encode())
         secret = config.get("totp_secret")
-        if not password_ok or not username_ok or (secret and not auth.use_totp(database, secret, request.form.get("code", ""))):
+        totp_ok = True
+        if password_ok and username_ok and secret:
+            try:
+                totp_ok = auth.use_totp(database, secret, request.form.get("code", ""))
+            except sqlite3.Error as error:
+                app.logger.warning("TOTP database unavailable: %s", error)
+                return render_template("login.html", error="Sign-in state is temporarily unavailable. Try again shortly."), 503
+        if not password_ok or not username_ok or not totp_ok:
             app.logger.info("Audit: sign-in rejected from %r", address)
             activity.record("sign_in", "rejected", address)
             return render_template("login.html", error="Incorrect credentials or authenticator code."), 401
-        auth.clear_attempts(database, address)
+        try:
+            auth.clear_attempts(database, address)
+        except sqlite3.Error as error:
+            app.logger.warning("Could not clear sign-in attempts: %s", error)
         app.logger.info("Audit: sign-in completed from %r", address)
         activity.record("sign_in", "completed", address)
         session.clear()
@@ -370,6 +388,31 @@ def login():
         session.permanent = True
         return redirect(url_for("dashboard"))
     return render_template("login.html")
+
+def _rate_limit_key():
+    return f"post-auth:{request.remote_addr or 'unknown'}"
+
+def _check_post_auth_limit():
+    database = b.STATE / "sign-in.sqlite3"
+    delay = auth.reserve_attempt(database, _rate_limit_key())
+    if delay:
+        raise WerkzeugHTTPException(
+            response=Response("Too many attempts. Try again in a minute.", status=429,
+                              headers={"Retry-After": str(delay)})
+        )
+
+def _clear_post_auth_limit():
+    try:
+        auth.clear_attempts(b.STATE / "sign-in.sqlite3", _rate_limit_key())
+    except sqlite3.Error as error:
+        app.logger.warning("Could not clear post-auth attempts: %s", error)
+
+def _verify_current_password(password_hash, message="Enter the current password.", clear_on_success=True):
+    _check_post_auth_limit()
+    if not check_password_hash(password_hash, _bounded_password(request.form.get("current_password", ""))):
+        raise ValueError(message)
+    if clear_on_success:
+        _clear_post_auth_limit()
 
 @app.post("/logout")
 def logout():
@@ -380,8 +423,7 @@ def logout():
 @action("panel_settings")
 def revoke_sessions():
     config = request_settings().copy()
-    if not check_password_hash(config["password_hash"], _bounded_password(request.form.get("current_password", ""))):
-        raise ValueError("Enter the current password.")
+    _verify_current_password(config["password_hash"])
     config["session_epoch"] = secrets.token_hex(16)
     b.write_json(SETTINGS, config)
     session.clear()
@@ -395,10 +437,10 @@ def mfa():
     serializer = URLSafeTimedSerializer(config["secret"], salt="saturn-totp-enrollment")
     database = b.STATE / "sign-in.sqlite3"
     code = request.form.get("code", "")
-    if operation in ("begin", "disable") and not check_password_hash(
-        config["password_hash"], _bounded_password(request.form.get("current_password", ""))
-    ):
-        raise ValueError("Enter the current password.")
+    if operation == "begin":
+        _verify_current_password(config["password_hash"])
+    elif operation == "disable":
+        _verify_current_password(config["password_hash"], clear_on_success=False)
     if operation == "begin" and not config.get("totp_secret"):
         secret = auth.new_totp_secret()
         enrollment = serializer.dumps({"secret": secret, "csrf": session["csrf"]})
@@ -413,12 +455,15 @@ def mfa():
         if not isinstance(pending, dict) or pending.get("csrf") != session.get("csrf"):
             raise ValueError("Start authenticator setup in this session.")
         secret = pending.get("secret")
+        _check_post_auth_limit()
         if not auth.use_totp(database, secret, code):
             raise ValueError("The authenticator code was invalid or already used. Start setup again.")
+        _clear_post_auth_limit()
         config["totp_secret"] = secret
     elif operation == "disable" and config.get("totp_secret"):
         if not auth.use_totp(database, config["totp_secret"], code):
             raise ValueError("Enter a fresh authenticator code.")
+        _clear_post_auth_limit()
         config.pop("totp_secret")
     else:
         raise ValueError("The requested authenticator change is unavailable.")
@@ -510,6 +555,11 @@ def dashboard():
         {"label": "Panel HTTPS", "ok": PUBLIC_HTTPS or request.is_secure, "href": url_for("panel_settings"),
          "required": False},
     ]
+    try:
+        samples = history(b.STATE, period)
+    except sqlite3.Error as error:
+        app.logger.warning("Monitoring history unavailable: %s", error)
+        samples = []
     return render_template("dashboard.html", version=VERSION,
                            endpoint=endpoint_state,
                            router=states[b.ROUTER_UNIT], clients=len(accounts) if accounts is not None else None,
@@ -518,7 +568,7 @@ def dashboard():
                            ready=all(check["ok"] for check in checks if check["required"]),
                            certificates=certificates,
                            expiring=sum(1 for item in certificates if item["status"] is None or item["status"]["days"] <= 30),
-                           events=activity.recent(8), samples=history(b.STATE, period), period=period, periods=PERIODS)
+                           events=activity.recent(8), samples=samples, period=period, periods=PERIODS)
 
 @app.post("/services/restart")
 @action("dashboard")
@@ -577,8 +627,7 @@ def index():
             entries, enabled_count, address, initialized, can_remove_last = [], 0, "", False, False
     if initialized and entries:
         stats = client_statistics(vpn)
-    metrics = vpn.get("metrics")
-    metrics_unavailable = bool(entries and isinstance(metrics, dict) and metrics.get("per_client_metrics") and stats is None)
+    metrics_unavailable = bool(entries and b.endpoint_metrics_address(vpn) and stats is None)
     return render_template("clients.html", clients=entries, address=address, initialized=initialized,
                            enabled_count=enabled_count, can_remove_last=can_remove_last,
                            query=query, status=status, endpoint=b.service_state(b.ENDPOINT_UNIT),
@@ -639,14 +688,12 @@ def backups():
             snapshots.import_archive(upload.stream)
             return saved("backups", "Backup imported and verified.")
         if operation == "delete":
-            if not check_password_hash(request_settings()["password_hash"], _bounded_password(request.form.get("current_password", ""))):
-                raise ValueError("Enter your current administrator password.")
+            _verify_current_password(request_settings()["password_hash"], "Enter your current administrator password.")
             snapshots.archive_path(request.form.get("name", "")).unlink()
             return saved("backups", "Backup deleted.")
         if operation == "restore":
             config = request_settings()
-            if not check_password_hash(config["password_hash"], _bounded_password(request.form.get("current_password", ""))):
-                raise ValueError("Enter your current administrator password.")
+            _verify_current_password(config["password_hash"], "Enter your current administrator password.")
             path = snapshots.restore(request.form.get("name", ""), config, request.remote_addr or "")
             if path is not None:
                 session.clear()
@@ -675,8 +722,7 @@ def updates():
         if operation == "check":
             release = updater.latest(VERSION)
         elif operation == "install":
-            if not check_password_hash(request_settings()["password_hash"], _bounded_password(request.form.get("current_password", ""))):
-                raise ValueError("Enter your current administrator password.")
+            _verify_current_password(request_settings()["password_hash"], "Enter your current administrator password.")
             release = updater.latest(VERSION)
             if not release["compatible"]:
                 raise ValueError(release["problem"])
@@ -813,8 +859,11 @@ def render_endpoint_page(preview=None, candidate=None, source=None, source_revis
 def render_setup_page():
     setup = quick_setup()
     form = session.pop("setup_form", {})
-    if setup and setup["address"] and not form.get("hostname"):
-        form = {**form, "hostname": setup["hostname"]}
+    if setup and setup["address"]:
+        if not form.get("hostname"):
+            form = {**form, "hostname": setup["hostname"]}
+        if "public_address" not in form:
+            form = {**form, "public_address": setup["address"]}
     return render_template("endpoint.html", can_setup=True, setup_form=form,
                            acme_enabled=acme.enabled(),
                            default_endpoint_port=8443 if PUBLIC_HTTPS else 443,
@@ -1131,12 +1180,17 @@ def update_tls_host():
     if operation != "delete" and target not in HOST_TYPES:
         raise ValueError("Unknown host type.")
     record = {}
+    old_pems = []
     if operation != "create":
         index = form.get("index", type=int)
         records = hosts.get(source, []) if source in HOST_TYPES else []
         if index is None or not isinstance(records, list) or not 0 <= index < len(records):
             raise ValueError("TLS host not found.")
         record = records.pop(index)
+        for key in ("cert_chain_path", "private_key_path"):
+            old_val = record.get(key)
+            if isinstance(old_val, str) and re.fullmatch(r"tls-[0-9a-f]{24}-(?:chain|key)\.pem", old_val.strip()):
+                old_pems.append(old_val.strip())
     changes = {}
     details = {}
     vpn = read_vpn()
@@ -1185,6 +1239,20 @@ def update_tls_host():
     changes[history_file] = json.dumps(history[:50], ensure_ascii=False, indent=2) + "\n"
     changes[b.HOSTS] = tomlkit.dumps(hosts)
     b.apply_endpoint(changes, vpn)
+    referenced = {
+        entry.get(key).strip()
+        for group in HOST_TYPES
+        for entry in (hosts.get(group) if isinstance(hosts.get(group), list) else [])
+        if isinstance(entry, dict)
+        for key in ("cert_chain_path", "private_key_path")
+        if isinstance(entry.get(key), str)
+    }
+    config_root = b.CONFIG.resolve()
+    for pem_name in old_pems:
+        if pem_name not in referenced:
+            pem_path = (b.CONFIG / pem_name).resolve()
+            if pem_path.parent == config_root:
+                pem_path.unlink(missing_ok=True)
     return saved("tls_hosts", "TLS hosts updated.")
 
 def render_routing(source, version, error=None):
@@ -1293,13 +1361,23 @@ def save_settings():
     path = clean_path(form.get("path", "").strip())
     username = form.get("username", "").strip()
     password = form.get("password", "")
-    address = form.get("address", "").strip()
-    if len(address) > 255 or any(ch.isspace() or ord(ch) < 32 for ch in address):
+    raw_address = form.get("address", "").strip()
+    if len(raw_address) > 255 or any(ch.isspace() or ord(ch) < 32 for ch in raw_address):
         raise ValueError("Enter a valid public export address (up to 255 characters, no spaces).")
+    if raw_address:
+        address = normalize_public_address(raw_address)
+        host_part = address.rpartition(":")[0].strip("[]")
+        try:
+            if ip_address(host_part).is_unspecified:
+                raise ValueError("Set a public export address in Settings instead of a wildcard address.")
+        except ValueError as error:
+            if "wildcard" in str(error):
+                raise
+    else:
+        address = ""
     if not username or len(username) > 64 or (password and not 12 <= len(password) <= 256):
         raise ValueError("Enter a username of up to 64 characters and a new password of 12-256 characters.")
-    if not check_password_hash(config["password_hash"], _bounded_password(form.get("current_password", ""))):
-        raise ValueError("Enter the current password.")
+    _verify_current_password(config["password_hash"])
     old_path = config["path"]
     secure = PUBLIC_HTTPS or form.get("secure_cookie") == "on"
     if "ip_allowlist" in form:
@@ -1323,6 +1401,26 @@ def save_settings():
     if changed_login or path != old_path:
         return redirect(path + "/login")
     return saved("panel_settings", "Panel settings saved.")
+
+def loopback_proxy_app(wsgi_app):
+    """Trust forwarded headers only from loopback proxies (127.0.0.1 and ::1)."""
+    headers_trusted = {"x-forwarded-for", "x-forwarded-proto"}
+    v4 = proxy_headers_middleware(
+        wsgi_app, trusted_proxy="127.0.0.1", trusted_proxy_count=1,
+        trusted_proxy_headers=headers_trusted, clear_untrusted=True,
+    )
+    v6 = proxy_headers_middleware(
+        wsgi_app, trusted_proxy="::1", trusted_proxy_count=1,
+        trusted_proxy_headers=headers_trusted, clear_untrusted=True,
+    )
+
+    def dispatch(environ, start_response):
+        if environ.get("REMOTE_ADDR") == "::1":
+            return v6(environ, start_response)
+        return v4(environ, start_response)
+
+    return dispatch
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -1386,11 +1484,12 @@ def main():
     if args.routing_enabled:
         raise SystemExit(0 if b.load_routing()["enabled"] else 1)
     if args.run_endpoint:
-        vpn = read_vpn()
-        b.check_clients(vpn)
-        b.sync_saturn_configs(vpn)
-        b.verify_endpoint_config()
-        command_line = b.endpoint_command(b.launch_options())
+        with b.configuration_change():
+            vpn = read_vpn()
+            b.check_clients(vpn)
+            b.sync_saturn_configs(vpn)
+            b.verify_endpoint_config()
+            command_line = b.endpoint_command(b.launch_options())
         os.chdir(b.CONFIG)
         os.execv(b.ENDPOINT, command_line)
     if args.init or args.reset_login:
@@ -1414,11 +1513,9 @@ def main():
     app.logger.propagate = False
     install_log_redaction()
     host, port = panel_bind()
-    proxy = {"trusted_proxy": "127.0.0.1",
-             "trusted_proxy_count": 1, "clear_untrusted_proxy_headers": True,
-             "trusted_proxy_headers": {"x-forwarded-for", "x-forwarded-proto"}} if PUBLIC_HTTPS else {}
-    serve(app, host=host, port=port,
-          threads=8, max_request_body_size=app.config["MAX_CONTENT_LENGTH"], **proxy)
+    served_app = loopback_proxy_app(app) if PUBLIC_HTTPS else app
+    serve(served_app, host=host, port=port,
+          threads=8, max_request_body_size=app.config["MAX_CONTENT_LENGTH"])
 
 if __name__ == "__main__":
     main()

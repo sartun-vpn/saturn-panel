@@ -323,6 +323,12 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Stable one-click invite links need HTTPS", script)
         self.assertIn("not publish $saturn_asset", script)
         self.assertIn("{auth,backend,backups,certificates,ed25519_util,routing}.py", script)
+        self.assertIn("finish_fresh_install()", script)
+        self.assertIn("check_public_domain()", script)
+        self.assertEqual(len(re.findall(r"(?m)^main\(\)\s*\{", script)), 1)
+        self.assertIsNone(re.search(r"\blocal\b[^#\n]*\bcreated_(?:user|state|config|default|caddy)\b", script))
+        self.assertIn("Run with sudo (sudo saturn info)", script)
+        self.assertIn("on your external HTTPS proxy", script)
         self.assertEqual(updates.REPOSITORY, "https://github.com/saturn-vpn/saturn-panel")
         self.assertEqual(updates.LATEST, "https://api.github.com/repos/saturn-vpn/saturn-panel/releases/latest")
 

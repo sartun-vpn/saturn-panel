@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Connection filters{% endblock %}
 {% block content %}
-{{ heading('Connection filters', 'Saturn applies the first matching rule and allows unmatched connections.') }}
+{{ heading('Connection filters', 'Manage legacy rules.toml filter entries (saved for compatibility; not enforced by saturn-server v1.0).') }}
 {% macro rule(index, values) %}
 <tr data-filter-row>
   <td>

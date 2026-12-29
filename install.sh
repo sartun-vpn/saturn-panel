@@ -265,6 +265,27 @@ finish_update() {
     return "$status"
 }
 
+finish_fresh_install() {
+    local status=$1
+    if (( ! status )); then
+        return 0
+    fi
+    echo "Fresh installation failed; cleaning up partial installation." >&2
+    systemctl disable --now "${managed_units[@]}" "${support_units[@]}" >/dev/null 2>&1 || true
+    rm -f -- "$launcher" "$sudoers" "${support_units[@]/#/$units/}" "${managed_units[@]/#/$units/}" /root/saturn-signin.txt
+    rm -rf -- "$units/saturn.service.d" "$panel"
+    if (( created_default )); then rm -f -- /etc/default/saturn; fi
+    if (( created_caddy )); then rm -f -- /etc/caddy/Caddyfile; fi
+    if (( created_state )); then rm -rf -- "$state"; fi
+    if (( created_config )); then rm -rf -- "$config"; fi
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    if (( created_user )); then
+        userdel saturn >/dev/null 2>&1 || true
+        if getent group saturn >/dev/null 2>&1; then groupdel saturn >/dev/null 2>&1 || true; fi
+    fi
+    return "$status"
+}
+
 main() {
     local source_dir='' version=latest newer_only=0 updating=0 target current=unknown
     local domain='' access='' adding_https=0 panel_port=8080 port_set=0 auto_node=1
@@ -289,10 +310,18 @@ main() {
     fi
     if [[ ${1:-} == info || ( $# == 1 && ${1:-} == --info ) ]]; then
         if [[ ! -r $panel/VERSION ]]; then echo "saturn is not installed." >&2; return 1; fi
-        local panel_path caddy_host scheme=http
+        local panel_path caddy_host target_host
         bind=$(sed -n 's/^SATURN_BIND=//p' /etc/default/saturn 2>/dev/null | tail -n 1) || true
         port=$(sed -n 's/^SATURN_PORT=//p' /etc/default/saturn 2>/dev/null | tail -n 1) || true
-        panel_path=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("path", "/saturn"))' "$state/panel.json" 2>/dev/null || echo "/saturn")
+        if [[ -r $state/panel.json ]]; then
+            panel_path=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("path", "/saturn"))' "$state/panel.json")
+        else
+            if [[ $EUID != 0 ]]; then
+                echo "Run with sudo (sudo saturn info) to read the panel configuration." >&2
+                return 1
+            fi
+            panel_path="/saturn"
+        fi
         caddy_host=$(awk 'NR==1 && $2 == "{" && $1 !~ /^http:/ {print $1}' /etc/caddy/Caddyfile 2>/dev/null || true)
         bind=${bind:-0.0.0.0}
         port=${port:-8080}
@@ -300,9 +329,14 @@ main() {
         if [[ -n $caddy_host ]]; then
             echo "Panel: https://${caddy_host}${panel_path}/"
         elif [[ $bind == 127.0.0.1 || $bind == ::1 ]]; then
-            if [[ -f /etc/systemd/system/saturn.service.d/10-https.conf ]]; then scheme=https; fi
-            echo "Panel: ${scheme}://127.0.0.1:$port${panel_path}/"
-            echo "SSH tunnel: ssh -L $port:127.0.0.1:$port USER@SERVER"
+            target_host=$bind
+            if [[ $target_host == ::1 ]]; then target_host='[::1]'; fi
+            if [[ -f /etc/systemd/system/saturn.service.d/10-https.conf ]]; then
+                echo "Panel: ${panel_path}/ on your external HTTPS proxy (upstream http://${target_host}:$port)"
+            else
+                echo "Panel: http://${target_host}:$port${panel_path}/"
+                echo "SSH tunnel: ssh -L $port:${target_host}:$port USER@SERVER"
+            fi
         elif [[ $bind == 0.0.0.0 || $bind == :: ]]; then
             echo "Panel: http://$(public_ip):$port${panel_path}/"
             echo "Open TCP $port in the cloud/host firewall if it is unreachable."
@@ -521,14 +555,29 @@ main() {
         trap 'finish_update "$?" "$backup" "${active[@]}"' EXIT
         trap 'exit 130' INT
         trap 'exit 143' TERM
+    else
+        created_user=0
+        created_state=0
+        created_config=0
+        created_default=0
+        created_caddy=0
+        trap 'finish_fresh_install "$?"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
     fi
-    id saturn >/dev/null 2>&1 || useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin saturn
+    if ! id saturn >/dev/null 2>&1; then
+        created_user=1
+        useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin saturn
+    fi
     for directory in "$state" "$config"; do
         if [[ -L $directory ]]; then
             echo "Expected a regular directory at $directory." >&2
             exit 1
         fi
-        if [[ ! -d $directory ]]; then install -d -m 0750 -o saturn -g saturn "$directory"; fi
+        if [[ ! -d $directory ]]; then
+            if [[ $directory == "$state" ]]; then created_state=1; else created_config=1; fi
+            install -d -m 0750 -o saturn -g saturn "$directory"
+        fi
     done
     runuser -u saturn -- mkdir -m 0750 -p -- "$state/geo"
     install -d -m 0755 "$panel" "$panel/xray" "$panel/templates" "$panel/static"
@@ -562,6 +611,7 @@ main() {
     if (( ! updating )); then
         bind_address=0.0.0.0
         [[ $access == ip ]] || bind_address=127.0.0.1
+        if [[ ! -e /etc/default/saturn ]]; then created_default=1; fi
         touch /etc/default/saturn
         awk -v port="$panel_port" -v bind="$bind_address" \
             '!/^SATURN_PORT=/ && !/^SATURN_BIND=/{print} END{print "SATURN_PORT=" port; print "SATURN_BIND=" bind}' \
@@ -587,6 +637,7 @@ main() {
         if [[ -n $domain ]]; then
             local current_path
             current_path=$(runuser -u saturn -- env SATURN_STATE="$state" "$panel/venv/bin/python" -c 'import json,os; print(json.load(open(os.environ["SATURN_STATE"]+"/panel.json")).get("path","/saturn"))' 2>/dev/null || echo "/saturn")
+            created_caddy=1
             if ! start_panel_https "$domain" "$panel_port" "$current_path"; then
                 panel_state=failed
             fi

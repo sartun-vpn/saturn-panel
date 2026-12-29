@@ -8,15 +8,30 @@ import sqlite3
 import time
 from contextlib import closing
 from ipaddress import ip_address, ip_network
+from threading import Lock
 from urllib.parse import quote, urlencode
 
 WINDOW = 60
 LIMIT = 10
 OTP_PERIOD = 30
+_wal_lock = Lock()
+
+def _connect(database):
+    connection = sqlite3.connect(database, timeout=5.0)
+    try:
+        connection.execute("PRAGMA busy_timeout=5000")
+        with _wal_lock:
+            mode = connection.execute("PRAGMA journal_mode").fetchone()
+            if not mode or str(mode[0]).lower() != "wal":
+                connection.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        connection.close()
+        raise
+    return connection
 
 def reserve_attempt(database, address, now=None):
     now = int(time.time()) if now is None else now
-    with closing(sqlite3.connect(database)) as connection, connection:
+    with closing(_connect(database)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute("""CREATE TABLE IF NOT EXISTS login_attempts (
             address TEXT NOT NULL, started INTEGER NOT NULL, attempts INTEGER NOT NULL,
@@ -33,7 +48,7 @@ def reserve_attempt(database, address, now=None):
         return 0
 
 def clear_attempts(database, address):
-    with closing(sqlite3.connect(database)) as connection, connection:
+    with closing(_connect(database)) as connection, connection:
         connection.execute("DELETE FROM login_attempts WHERE address = ?", (address,))
 
 def normalize_networks(value):
@@ -82,7 +97,7 @@ def use_totp(database, secret, code, now=None):
                if hmac.compare_digest(totp_code(key, counter), code)]
     if not matches:
         return False
-    with closing(sqlite3.connect(database)) as connection, connection:
+    with closing(_connect(database)) as connection, connection:
         connection.execute("CREATE TABLE IF NOT EXISTS totp_steps (key_id TEXT PRIMARY KEY, last_step INTEGER NOT NULL)")
         accepted = connection.execute("""INSERT INTO totp_steps VALUES (?, ?)
             ON CONFLICT(key_id) DO UPDATE SET last_step = excluded.last_step

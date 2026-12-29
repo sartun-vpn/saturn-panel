@@ -199,7 +199,8 @@ func prepareEndpoint(root string, i inbound, now time.Time, metrics, proxy strin
 	var cfg strings.Builder
 	fmt.Fprintf(&cfg, "listen_udp = %q\nlisten_tcp = %q\nstealth = true\ndevices_file = \"devices.toml\"\n", i.address(), i.address())
 	fmt.Fprintf(&cfg, "[tls]\ncert_path = \"cert.pem\"\nkey_path = \"key.pem\"\nsni = %q\n", i.tlsName())
-	fmt.Fprintf(&cfg, "[egress]\nallow_private = true\n")
+	allowPrivate := os.Getenv("SATURN_TEST_ALLOW_PRIVATE") == "1"
+	fmt.Fprintf(&cfg, "[egress]\nallow_private = %t\n", allowPrivate)
 	if proxy != "" {
 		fmt.Fprintf(&cfg, "socks5_upstream = %q\n", proxy)
 	}

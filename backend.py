@@ -272,6 +272,10 @@ def _main_host(hosts_doc):
     return {}
 
 
+def _positive_int(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 def sync_saturn_configs(vpn=None):
     """Generate native saturn-server v1.0 server.toml and devices.toml from panel state."""
     if vpn is None:
@@ -284,6 +288,8 @@ def sync_saturn_configs(vpn=None):
     devices_path = CONFIG / DEVICES_TOML.name
     server_path = CONFIG / SERVER_TOML.name
 
+    default_h2 = vpn.get("default_max_http2_conns_per_client")
+    default_h3 = vpn.get("default_max_http3_conns_per_client")
     devices_doc = tomlkit.document()
     devices_aot = tomlkit.aot()
     for entry in clients_list:
@@ -292,6 +298,11 @@ def sync_saturn_configs(vpn=None):
         dev["name"] = entry["username"]
         dev["public_key"] = ed25519_util.derive_public_key(seed)
         dev["enabled"] = True
+        h2 = entry.get("max_http2_conns", default_h2)
+        h3 = entry.get("max_http3_conns", default_h3)
+        limits = [limit for limit in (_positive_int(h2), _positive_int(h3)) if limit is not None]
+        if limits:
+            dev["max_sessions"] = min(max(limits), 2**32 - 1)
         devices_aot.append(dev)
     devices_doc["devices"] = devices_aot
     atomic(devices_path, tomlkit.dumps(devices_doc))
@@ -300,7 +311,17 @@ def sync_saturn_configs(vpn=None):
     server_doc = tomlkit.document()
     server_doc["listen_udp"] = listen
     server_doc["listen_tcp"] = listen
-    server_doc["stealth"] = True
+    stealth = vpn.get("stealth")
+    server_doc["stealth"] = stealth if isinstance(stealth, bool) else True
+    protocols = vpn.get("listen_protocols")
+    if isinstance(protocols, dict) and protocols:
+        if "http2" in protocols and "http1" in protocols:
+            server_doc["alpn_tcp"] = ["h2", "http/1.1"]
+        elif "http2" in protocols:
+            server_doc["alpn_tcp"] = ["h2"]
+        elif "http1" in protocols:
+            server_doc["alpn_tcp"] = ["http/1.1"]
+        server_doc["alpn_quic"] = ["h3", "saturn/1"] if "quic" in protocols else ["saturn/1"]
     server_doc["devices_file"] = devices_path.name
 
     tls = tomlkit.table()
@@ -313,6 +334,15 @@ def sync_saturn_configs(vpn=None):
         tls["key_path"] = key_path.strip()
     server_doc["tls"] = tls
 
+    reverse_proxy = vpn.get("reverse_proxy")
+    if isinstance(reverse_proxy, dict):
+        upstream = reverse_proxy.get("server_address")
+        if isinstance(upstream, str) and upstream.strip():
+            decoy_tbl = tomlkit.table()
+            decoy_tbl["mode"] = "proxy"
+            decoy_tbl["upstream"] = upstream.strip()
+            server_doc["decoy"] = decoy_tbl
+
     egress = tomlkit.table()
     egress["allow_private"] = bool(vpn.get("allow_private_network_connections", False))
     forward = vpn.get("forward_protocol")
@@ -320,6 +350,17 @@ def sync_saturn_configs(vpn=None):
         socks = forward.get("socks5")
         if isinstance(socks, dict) and isinstance(socks.get("address"), str) and socks["address"].strip():
             egress["socks5_upstream"] = socks["address"].strip()
+    connect_timeout = _positive_int(vpn.get("connection_establishment_timeout_secs"))
+    if connect_timeout is not None:
+        egress["connect_timeout_ms"] = connect_timeout * 1000
+    idle_candidates = [
+        value for value in (
+            _positive_int(vpn.get("udp_connections_timeout_secs")),
+            _positive_int(vpn.get("tcp_connections_timeout_secs")),
+        ) if value is not None
+    ]
+    if idle_candidates:
+        egress["idle_timeout_secs"] = min(idle_candidates)
     server_doc["egress"] = egress
 
     metrics = vpn.get("metrics")

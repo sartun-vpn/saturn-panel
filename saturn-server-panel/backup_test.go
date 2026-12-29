@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +58,82 @@ func TestBackupIntegrityAndRestoreDestination(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatal("invalid import created a target directory")
+	}
+}
+
+func TestPruneScheduledBackupsKeepsManualImportedAndPreRestore(t *testing.T) {
+	dir := t.TempDir()
+	manual := "20260101T000000Z-aaaaaaaaaaaa.backup"
+	imported := "20260102T000000Z-bbbbbbbbbbbb.backup"
+	preRestore := "20260103T000000Z-cccccccccccc.backup"
+	autoNames := []string{
+		"20260104T000000Z-111111111111-auto.backup",
+		"20260105T000000Z-222222222222-auto.backup",
+		"20260106T000000Z-333333333333-auto.backup",
+	}
+	for _, name := range append([]string{manual, imported, preRestore}, autoNames...) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneScheduledBackups(dir, 2)
+	for _, keep := range []string{manual, imported, preRestore, autoNames[1], autoNames[2]} {
+		if _, err := os.Stat(filepath.Join(dir, keep)); err != nil {
+			t.Fatalf("expected %s to be preserved: %v", keep, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, autoNames[0])); !os.IsNotExist(err) {
+		t.Fatalf("expected oldest scheduled backup %s to be pruned", autoNames[0])
+	}
+}
+
+func TestValidBackupStateValidatesShareFields(t *testing.T) {
+	base := func() state {
+		return state{
+			Login: "admin",
+			Salt:  []byte("at-least-16-byte-salt"),
+			Hash:  make([]byte, 32),
+		}
+	}
+	s := base()
+	s.PublicURL = "http://not-https.example.com"
+	if validBackupState(s) {
+		t.Fatal("accepted non-HTTPS PublicURL")
+	}
+	s = base()
+	s.PublicURL = "https://panel.example.com/"
+	if validBackupState(s) {
+		t.Fatal("accepted unnormalized trailing-slash PublicURL")
+	}
+	s = base()
+	s.ShareSecret = []byte("short")
+	if validBackupState(s) {
+		t.Fatal("accepted invalid ShareSecret length")
+	}
+	s = base()
+	s.PublicURL = "https://panel.example.com"
+	s.Inbounds = []inbound{{
+		ID: "aaaaaaaaaaaaaaaaaaaaaaaa", Bind: "127.0.0.1", Host: "vpn.example.com", Port: 8443,
+		Clients: []client{{
+			Login:           "vpn-0123456789abcdef",
+			Password:        "abababababababababababababababababababababababab",
+			ShareGeneration: 1,
+			Share:           &shareLink{Digest: strings.Repeat("a", 64), Generation: 1},
+		}},
+	}}
+	if validBackupState(s) {
+		t.Fatal("accepted active client share without 32-byte ShareSecret")
+	}
+	s.ShareSecret = make([]byte, 32)
+	if !validBackupState(s) {
+		t.Fatal("rejected valid state with active share")
+	}
+	s.Inbounds[0].Clients[0].Share.Generation = 2
+	if validBackupState(s) {
+		t.Fatal("accepted mismatched share generation")
+	}
+	s.Inbounds[0].Clients[0].Share = &shareLink{Digest: "bad-digest", Generation: 1}
+	if validBackupState(s) {
+		t.Fatal("accepted invalid share digest")
 	}
 }

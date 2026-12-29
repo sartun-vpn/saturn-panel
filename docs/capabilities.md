@@ -42,7 +42,7 @@ The endpoint form groups native settings into four tabs. Every field is validate
 
 | Field | Type and validation | Default | Restart |
 | --- | --- | --- | --- |
-| HTTP/1.1 | Boolean. Required for the Endpoint 1.3.1 metrics handler. | Disabled unless enabled during setup. | Yes |
+| HTTP/1.1 | Boolean. Configures HTTP/1.1 ALPN for the endpoint. | Disabled unless enabled during setup. | Yes |
 | HTTP/2 | Boolean. | Enabled during setup. | Yes |
 | HTTP/3 (QUIC) | Boolean. Requires the same port on UDP. | Disabled unless selected during setup. | Yes |
 | `http1.upload_buffer_size` | Integer 1..2^63-1 bytes. | `32768` | Yes |
@@ -81,7 +81,7 @@ The endpoint form groups native settings into four tabs. Every field is validate
 | --- | --- | --- | --- |
 | Reverse proxy | Origin address and port, path prefix, HTTP/3 compatibility. | Origin is an IP and port; path starts with `/`. | Yes |
 | ICMP forwarding | Interface, timeout, receive queue capacity. | Positive timeout and capacity. | Yes |
-| Prometheus metrics | Listen address, timeout, per-client metrics. | IP and port; HTTP/1.1 must be enabled. Keep loopback for private metrics. | Yes |
+| Prometheus metrics | Listen address, timeout, per-client metrics. | IP and port. Keep loopback for private metrics. | Yes |
 | HTTPS subscription | Hostname, public address, path, name, DNS upstreams, SNI, random prefix. | Hostname must match a VPN TLS host; path must not overlap other endpoint paths; prefix is whole hex bytes. | Yes |
 | Connection filters | Ordered allow/deny rules by source CIDR, TLS random prefix, or auth key. | Valid CIDR and whole hex bytes; order is preserved. | Yes |
 

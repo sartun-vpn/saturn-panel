@@ -7,14 +7,14 @@ import tomlkit
 
 FIELDS = {
     "General": (
-        ("ipv6_available", "Allow IPv6 destinations", True),
+        ("ipv6_available", "Allow IPv6 destinations (legacy, unused by saturn-server v1.0)", True),
         ("allow_private_network_connections", "Allow private network destinations", False),
-        ("ping_enable", "Enable health checks on VPN hosts", False),
-        ("speedtest_enable", "Enable speed tests on VPN hosts", False),
+        ("ping_enable", "Enable health checks on VPN hosts (legacy, unused by saturn-server v1.0)", False),
+        ("speedtest_enable", "Enable speed tests on VPN hosts (legacy, unused by saturn-server v1.0)", False),
     ),
     "Timeouts (seconds)": (
-        ("tls_handshake_timeout_secs", "TLS handshake", 10),
-        ("client_listener_timeout_secs", "Client listener", 600),
+        ("tls_handshake_timeout_secs", "TLS handshake (legacy, unused by saturn-server v1.0)", 10),
+        ("client_listener_timeout_secs", "Client listener (legacy, unused by saturn-server v1.0)", 600),
         ("connection_establishment_timeout_secs", "Connection establishment", 30),
         ("tcp_connections_timeout_secs", "TCP idle", 604800),
         ("udp_connections_timeout_secs", "UDP idle", 300),
@@ -37,14 +37,14 @@ class Field(NamedTuple):
     maximum: int = U32
 
 CORE = (
-    Field("ping_path", "Health check path", "/ping"),
-    Field("speedtest_path", "Speed test path", "/speedtest"),
-    Field("auth_failure_status_code", "CONNECT authentication failure", 407, "status"),
-    Field("non_connect_auth_failure_status_code", "Other authentication failures", "", "status"),
+    Field("ping_path", "Health check path (legacy)", "/ping"),
+    Field("speedtest_path", "Speed test path (legacy)", "/speedtest"),
+    Field("auth_failure_status_code", "CONNECT authentication failure (legacy)", 407, "status"),
+    Field("non_connect_auth_failure_status_code", "Other authentication failures (legacy)", "", "status"),
     Field("default_max_http2_conns_per_client", "HTTP/1.1 and HTTP/2 connections per client", "", "number"),
     Field("default_max_http3_conns_per_client", "HTTP/3 connections per client", "", "number"),
     Field("credentials_file", "Credentials file"),
-    Field("rules_file", "Connection filter file"),
+    Field("rules_file", "Connection filter file (legacy, unused by saturn-server v1.0)"),
 )
 PROTOCOL_FIELDS = {
     "http1": (Field("upload_buffer_size", "Upload buffer (bytes)", 32768, "number", 1, I64),),
@@ -76,17 +76,17 @@ OPTIONAL = {
         Field("server_address", "Origin IP address and port"), Field("path_mask", "Path prefix"),
         Field("h3_backward_compatibility", "HTTP/3 to HTTP/1.1 compatibility", False, "bool"),
     )),
-    "icmp": ("ICMP forwarding", (
+    "icmp": ("ICMP forwarding (legacy, unused by saturn-server v1.0)", (
         Field("interface_name", "Network interface", "eth0"),
         Field("request_timeout_secs", "Request timeout (seconds)", 3, "number", 1),
         Field("recv_message_queue_capacity", "Receive queue per client", 256, "number", 1, I64),
     )),
-    "metrics": ("Prometheus metrics", (
+    "metrics": ("Prometheus / Admin metrics", (
         Field("address", "Listen IP address and port", "127.0.0.1:1987"),
-        Field("request_timeout_secs", "Request timeout (seconds)", 3, "number", 1),
-        Field("per_client_metrics", "Include client usernames and IPs", False, "bool"),
+        Field("request_timeout_secs", "Request timeout (seconds, legacy)", 3, "number", 1),
+        Field("per_client_metrics", "Include client usernames and IPs (legacy)", False, "bool"),
     )),
-    "subscription": ("HTTPS subscription", (
+    "subscription": ("HTTPS subscription (legacy, unused by saturn-server v1.0)", (
         Field("hostname", "Main TLS hostname"), Field("address", "Public VPN host and port"),
         Field("path", "Subscription path", "/subscription"), Field("name", "Exported connection name"),
         Field("dns_upstreams", "DNS upstreams (one per line)", (), "list"),
@@ -161,8 +161,6 @@ def validate(vpn, hosts):
         if not proxy.get("path_mask", "").startswith("/"):
             raise ValueError("The reverse proxy path must start with /.")
     if "metrics" in vpn:
-        if "http1" not in vpn.get("listen_protocols", {}):
-            raise ValueError("Enable HTTP/1.1 to use the metrics listener in Saturn 1.3.1.")
         host_port(vpn["metrics"].get("address", "127.0.0.1:1987"), "Metrics listener")
     if "subscription" in vpn:
         sub = vpn["subscription"]

@@ -12,10 +12,11 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
-var backupName = regexp.MustCompile("^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\\.backup$")
+var backupName = regexp.MustCompile("^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}(?:-auto)?\\.backup$")
 
 type backupRow struct {
 	Name  string
@@ -159,6 +160,10 @@ func (p *panel) webBackup(w http.ResponseWriter, r *http.Request, s session) {
 }
 
 func (p *panel) createOnlineBackup(ctx context.Context, now time.Time) (string, error) {
+	return p.createOnlineBackupNamed(ctx, now, false)
+}
+
+func (p *panel) createOnlineBackupNamed(ctx context.Context, now time.Time, scheduled bool) (string, error) {
 	dir := filepath.Join(p.stateRoot(), "backups")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -170,7 +175,11 @@ func (p *panel) createOnlineBackup(ctx context.Context, now time.Time) (string, 
 	if p.usageDirty {
 		return "", errors.New("could not save traffic counters before backup")
 	}
-	name := now.UTC().Format("20060102T150405Z") + "-" + random(6) + ".backup"
+	suffix := ".backup"
+	if scheduled {
+		suffix = "-auto.backup"
+	}
+	name := now.UTC().Format("20060102T150405Z") + "-" + random(6) + suffix
 	return name, createBackup(p.dir, filepath.Join(dir, name))
 }
 
@@ -183,7 +192,7 @@ func (p *panel) runScheduledBackup(ctx context.Context, now time.Time) error {
 	}
 	data := p.data
 	data.NextBackup = now.UTC().Add(time.Duration(hours) * time.Hour)
-	name, err := p.createOnlineBackup(ctx, now)
+	name, err := p.createOnlineBackupNamed(ctx, now, true)
 	if err != nil {
 		return err
 	}
@@ -203,7 +212,7 @@ func pruneScheduledBackups(dir string, keep int) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if backupName.MatchString(entry.Name()) && entry.Type().IsRegular() {
+		if backupName.MatchString(entry.Name()) && strings.HasSuffix(entry.Name(), "-auto.backup") && entry.Type().IsRegular() {
 			names = append(names, entry.Name())
 		}
 	}

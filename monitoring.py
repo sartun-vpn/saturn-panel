@@ -57,13 +57,27 @@ def host_metrics(storage, sample_cpu=True):
         if traffic else None,
     }
 
+def _connect_rw(database):
+    db = sqlite3.connect(database, timeout=5.0)
+    try:
+        db.execute("PRAGMA busy_timeout=5000")
+        with _lock:
+            mode = db.execute("PRAGMA journal_mode").fetchone()
+            if not mode or str(mode[0]).lower() != "wal":
+                db.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        db.close()
+        raise
+    return db
+
+
 def collect_sample(storage, now=None):
     now = int(time.time()) if now is None else now
     metrics = host_metrics(storage, sample_cpu=False)
     total, idle = cpu_counters()
     rx, tx = metrics["traffic"] or (None, None)
     uptime = metrics["uptime"]
-    with closing(sqlite3.connect(storage / "monitoring.sqlite3")) as db, db:
+    with closing(_connect_rw(storage / "monitoring.sqlite3")) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS samples (
             at INTEGER PRIMARY KEY, cpu INTEGER, ram INTEGER, disk INTEGER,
             rx_rate REAL, tx_rate REAL, uptime INTEGER, total INTEGER, idle INTEGER, rx INTEGER, tx INTEGER
@@ -92,7 +106,8 @@ def history(storage, period, now=None):
     source = storage / "monitoring.sqlite3"
     if not source.is_file():
         return []
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=5.0)) as db:
+        db.execute("PRAGMA busy_timeout=5000")
         return db.execute("""SELECT min(at), avg(cpu), avg(ram), avg(disk), avg(rx_rate), avg(tx_rate)
             FROM samples WHERE at BETWEEN ? AND ? GROUP BY (at - ?) / ? ORDER BY min(at)""",
                           (start, now, start, step)).fetchall()

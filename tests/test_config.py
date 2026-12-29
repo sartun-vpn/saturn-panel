@@ -286,8 +286,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(manager.entries[0]["max_http3_conns"], 2)
 
     def test_statistics_use_loopback_and_ignore_malformed_counters(self):
-        metrics = {"per_client_metrics": True, "address": "192.0.2.1:1987"}
-        vpn = {"metrics": metrics, "listen_protocols": {"http1": {}}}
+        metrics = {"address": "192.0.2.1:1987"}
+        vpn = {"metrics": metrics}
         with patch("client_manager.HTTPConnection") as connect:
             self.assertIsNone(client_statistics(vpn))
             connect.assert_not_called()
@@ -384,9 +384,9 @@ class ConfigTest(unittest.TestCase):
             invalid = client.post("/saturn/endpoint", data={**fields, "operation": "preview", "subscription.path": "/ping/vpn"},
                                   follow_redirects=True)
             self.assertIn(b"must not overlap", invalid.data)
-            invalid = client.post("/saturn/endpoint", data={**fields, "operation": "preview", "http1": ""},
-                                  follow_redirects=True)
-            self.assertIn(b"Enable HTTP/1.1", invalid.data)
+            no_http1_preview = client.post("/saturn/endpoint", data={**fields, "operation": "preview", "http1": ""})
+            self.assertEqual(no_http1_preview.status_code, 200)
+            self.assertIn(b"Proposed changes", no_http1_preview.data)
             preview = client.post("/saturn/endpoint", data={**fields, "operation": "preview"})
             self.assertIn(b'max_frame_size = 32768', preview.data)
             fields["candidate"] = re.search(rb'name="candidate" value="([^"]+)"', preview.data)[1].decode()

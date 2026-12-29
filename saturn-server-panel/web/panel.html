@@ -227,7 +227,7 @@
 <h1>IP allowlist</h1>
 <p><a href="/settings">Back to settings</a></p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<p>The list applies to the browser and API. It uses the address directly connected to ST.</p>
+<p>The list applies to the browser and API. It uses the address directly connected to the panel.</p>
 <form method="post" action="/settings/allowlist" class="fields">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>IP addresses or CIDR networks, one per line<textarea name="networks" rows="6" dir="ltr">{{.Allowlist}}</textarea></label>

@@ -154,6 +154,33 @@ summary() {
   printf 'CLI: saturn version\n'
 }
 
+write_unit() {
+  local port=$1 out=$2
+  cat > "$out" <<EOF
+[Unit]
+Description=Saturn Server Panel
+After=network.target
+
+[Service]
+Type=exec
+User=$service
+Group=$service
+ExecStart=$program/saturn serve -state $state -endpoint $program/saturn-server -listen 127.0.0.1:$port
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=$state
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "$out"
+}
+
 # --- Acquire and verify the panel archive -----------------------------------
 if [[ $# == 1 ]]; then
   archive=$(realpath -- "$1") || die "Panel archive not found: $1"
@@ -212,9 +239,13 @@ if (( updating )); then
   [[ $port =~ ^[0-9]+$ ]] || die "Invalid panel port in $config/port"
   ln -sfn "$program/saturn" "$command_path"
 
+  write_unit "$port" "$work/$service.service"
   changed=0
   cmp -s "$work/saturn" "$program/saturn" || changed=1
   if [[ ! -f $program/saturn-server ]] || ! cmp -s "$work/saturn-server" "$program/saturn-server"; then
+    changed=1
+  fi
+  if [[ ! -f $unit ]] || ! cmp -s "$work/$service.service" "$unit"; then
     changed=1
   fi
 
@@ -226,9 +257,16 @@ if (( updating )); then
       cp -a "$program/saturn-server" "$work/backup/saturn-server"
       had_endpoint=1
     fi
+    had_unit=0
+    if [[ -f $unit ]]; then
+      cp -a "$unit" "$work/backup/$service.service"
+      had_unit=1
+    fi
     systemctl stop "$service.service" >/dev/null 2>&1 || true
     if ! install -m 0755 "$work/saturn" "$program/saturn" ||
        ! install -m 0755 "$work/saturn-server" "$program/saturn-server" ||
+       ! install -m 0644 "$work/$service.service" "$unit" ||
+       ! systemctl daemon-reload ||
        ! systemctl start "$service.service" ||
        ! wait_ready "$port"; then
       echo 'Update failed; restoring the previous binaries.' >&2
@@ -239,6 +277,10 @@ if (( updating )); then
       else
         rm -f -- "$program/saturn-server"
       fi
+      if (( had_unit )); then
+        install -m 0644 "$work/backup/$service.service" "$unit" || true
+      fi
+      systemctl daemon-reload >/dev/null 2>&1 || true
       if systemctl start "$service.service" && wait_ready "$port"; then
         echo 'Previous Saturn Server Panel installation was restored.' >&2
       else
@@ -277,29 +319,7 @@ install -m 0755 "$work/saturn-server" "$program/saturn-server"
 runuser -u "$service" -- "$program/saturn" init -state "$state" > "$config/sign-in"
 printf '%s\n' "$port" > "$config/port"
 ln -sfn "$program/saturn" "$command_path"
-cat > "$unit" <<EOF
-[Unit]
-Description=Saturn Server Panel
-After=network.target
-
-[Service]
-Type=exec
-User=$service
-Group=$service
-ExecStart=$program/saturn serve -state $state -endpoint $program/saturn-server -listen 127.0.0.1:$port
-Restart=on-failure
-RestartSec=2s
-UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-ReadWritePaths=$state
-
-[Install]
-WantedBy=multi-user.target
-EOF
-chmod 0644 "$unit"
+write_unit "$port" "$unit"
 systemctl daemon-reload
 systemctl enable --now "$service.service"
 wait_ready "$port" ||

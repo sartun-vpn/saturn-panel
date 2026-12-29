@@ -22,9 +22,22 @@ def hostname(value):
         raise ValueError("Enter a DNS hostname using ASCII letters, digits, and hyphens.")
     return value
 
+def _allowed_roots():
+    roots = [b.CONFIG.resolve(), (b.STATE / "acme").resolve()]
+    for system_dir in (Path("/etc/letsencrypt"), Path("/etc/ssl")):
+        try:
+            roots.append(system_dir.resolve())
+        except OSError:
+            pass
+    return tuple(roots)
+
 def path(value):
-    result = (b.CONFIG / value).resolve()
-    if not value or not result.is_file():
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise ValueError("Provide readable certificate chain and private key files.")
+    result = (b.CONFIG / value.strip()).resolve()
+    if not any(result.is_relative_to(root) and result != root for root in _allowed_roots()):
+        raise ValueError("Certificate and private key files must reside inside Saturn configuration, ACME, or system certificate directories.")
+    if not result.is_file():
         raise ValueError("Provide readable certificate chain and private key files.")
     return result
 

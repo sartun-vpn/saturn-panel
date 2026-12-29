@@ -84,6 +84,10 @@ class BackupsTest(unittest.TestCase):
         name = backups.create(["clients"], "0.1.0")
         with self.assertRaisesRegex(ValueError, "invalid subscription store"):
             backups.restore(name, {})
+        (self.state / "subscriptions.json").write_text(json.dumps({"secret": "", "clients": {"alice": {"token_hash": "a" * 64}}}), encoding="utf-8")
+        empty_secret = backups.create(["clients"], "0.1.0")
+        with self.assertRaisesRegex(ValueError, "invalid subscription store"):
+            backups.restore(empty_secret, {})
 
     def test_endpoint_backup_contains_certbot_configuration(self):
         b.VPN.write_text('listen_address = "127.0.0.1:443"\n', encoding="utf-8")

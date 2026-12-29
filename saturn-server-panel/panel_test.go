@@ -166,8 +166,10 @@ func TestAdminWorkflow(t *testing.T) {
 			t.Fatalf("second native export returned %d", secondLink.Code)
 		}
 		targetIP := os.Getenv("SATURN_TEST_TARGET_IP")
-		if net.ParseIP(targetIP) == nil {
+		if ip := net.ParseIP(targetIP); ip == nil {
 			t.Fatal("SATURN_TEST_TARGET_IP must be a dedicated local integration-test address")
+		} else if (ip.IsLoopback() || ip.IsPrivate()) && os.Getenv("SATURN_TEST_ALLOW_PRIVATE") == "" {
+			t.Setenv("SATURN_TEST_ALLOW_PRIVATE", "1")
 		}
 		target := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, "saturn integration target")
@@ -879,4 +881,142 @@ func freePort(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return port
+}
+
+func TestPrepareEndpointDefaultsAllowPrivateFalse(t *testing.T) {
+	in := inbound{
+		ID: "aaaaaaaaaaaaaaaaaaaaaaaa", Name: "Test", Bind: "127.0.0.1", Host: "vpn.example.com", Port: 8443,
+	}
+	t.Setenv("SATURN_TEST_ALLOW_PRIVATE", "")
+	rootDefault := t.TempDir()
+	if err := prepareEndpoint(rootDefault, in, time.Now(), "127.0.0.1:1987", ""); err != nil {
+		t.Fatal(err)
+	}
+	rawDefault, err := os.ReadFile(filepath.Join(rootDefault, "server.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawDefault), "allow_private = false") {
+		t.Fatalf("expected allow_private = false by default, got:\n%s", rawDefault)
+	}
+
+	t.Setenv("SATURN_TEST_ALLOW_PRIVATE", "1")
+	rootOptIn := t.TempDir()
+	if err := prepareEndpoint(rootOptIn, in, time.Now(), "127.0.0.1:1987", ""); err != nil {
+		t.Fatal(err)
+	}
+	rawOptIn, err := os.ReadFile(filepath.Join(rootOptIn, "server.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawOptIn), "allow_private = true") {
+		t.Fatalf("expected allow_private = true with SATURN_TEST_ALLOW_PRIVATE=1, got:\n%s", rawOptIn)
+	}
+}
+
+func TestLoginRejectsConcurrentCredentialChange(t *testing.T) {
+	salt := []byte("0123456789abcdef")
+	oldPass := "old-password-1234"
+	newPass := "new-password-5678"
+	p := &panel{
+		dir:       t.TempDir(),
+		endpoints: map[string]*endpoint{},
+		sessions:  map[string]session{},
+		attempts:  map[string]attempt{},
+		data: state{
+			Login: "admin",
+			Salt:  salt,
+			Hash:  hashPassword(oldPass, salt),
+		},
+	}
+	handler := p.handler()
+	// Simulate credential change occurring concurrently after login snapshot.
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{
+		"login": {"admin"}, "password": {oldPass},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = "127.0.0.1:12345"
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		time.Sleep(15 * time.Millisecond)
+		p.mu.Lock()
+		p.data.Salt = []byte("fedcba9876543210")
+		p.data.Hash = hashPassword(newPass, p.data.Salt)
+		p.mu.Unlock()
+	}()
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	<-done
+	if rec.Code != http.StatusUnauthorized || len(p.sessions) != 0 {
+		t.Fatalf("login succeeded despite concurrent credential change: status=%d sessions=%d", rec.Code, len(p.sessions))
+	}
+}
+
+func TestBackupImportParsesMultipartOutsideLock(t *testing.T) {
+	p := &panel{
+		dir:       t.TempDir(),
+		endpoints: map[string]*endpoint{},
+		sessions:  map[string]session{},
+		attempts:  map[string]attempt{},
+		data:      state{Login: "admin", Salt: []byte("0123456789abcdef"), Hash: make([]byte, 32)},
+	}
+	const sid = "import-session"
+	const csrf = "import-csrf"
+	p.sessions[sid] = session{until: time.Now().Add(time.Hour), csrf: csrf}
+	h := p.handler()
+
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	importReq := httptest.NewRequest(http.MethodPost, "/backups/import", pr)
+	importReq.Header.Set("Content-Type", mw.FormDataContentType())
+	importReq.AddCookie(&http.Cookie{Name: "saturn_session", Value: sid})
+	importReq.RemoteAddr = "127.0.0.1:12345"
+
+	importDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, importReq)
+		importDone <- rec
+	}()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	go func() {
+		_ = mw.WriteField("csrf", csrf)
+		part, _ := mw.CreateFormFile("archive", "test.backup")
+		_, _ = part.Write([]byte("partial"))
+		close(started)
+		<-release
+		_ = mw.Close()
+		_ = pw.Close()
+	}()
+	<-started
+
+	// Concurrent GET / while upload is still streaming must not block on p.mu.
+	concurrentDone := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(&http.Cookie{Name: "saturn_session", Value: sid})
+		req.RemoteAddr = "127.0.0.1:12346"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		concurrentDone <- rec.Code
+	}()
+
+	select {
+	case code := <-concurrentDone:
+		close(release)
+		if code != http.StatusOK {
+			t.Fatalf("concurrent GET returned %d", code)
+		}
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("concurrent request blocked on p.mu during multipart upload")
+	}
+	rec := <-importDone
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for malformed uploaded backup, got %d", rec.Code)
+	}
 }

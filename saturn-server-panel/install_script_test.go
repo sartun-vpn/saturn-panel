@@ -50,6 +50,8 @@ func TestInstallScriptContract(t *testing.T) {
 		"groupdel",
 		"flock -n 9",
 		`ln -sfn "$program/saturn" "$command_path"`,
+		`write_unit "$port" "$work/$service.service"`,
+		`systemctl daemon-reload`,
 		"Public HTTPS URL",
 		"ssh -L",
 		"sign-in",

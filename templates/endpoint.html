@@ -52,6 +52,7 @@
       <label>Listen IP address <input name="bind" required value="{{ setup_form.get('bind', '0.0.0.0') }}"></label>
       <label>Listen port <input name="port" type="number" min="1" max="65535" required value="{{ setup_form.get('port', default_endpoint_port) }}"></label>
       <label>First client username <input name="username" maxlength="64" required placeholder="laptop" value="{{ setup_form.get('username', '') }}"></label>
+      <label>Public export address (optional) <input name="public_address" placeholder="vpn.example.com:443" value="{{ setup_form.get('public_address', '') }}"></label>
     </div>
     <label class="check"><input type="checkbox" name="quic" {% if setup_form.get('quic') %}checked{% endif %}> Enable HTTP/3 (QUIC)</label>
     <details class="flat" {% if setup_form.get('cert_chain_path') or setup_form.get('private_key_path') %}open{% endif %}>
@@ -104,7 +105,7 @@
     <div class="stack" data-tab-panel="protocols">
       <div class="section-body">
         <h3>Transport protocols</h3>
-        <p class="subtle">Enable at least one. HTTP/3 uses UDP; metrics needs HTTP/1.1.</p>
+        <p class="subtle">Enable at least one. HTTP/3 uses UDP. Detailed per-protocol buffer fields are kept for legacy vpn.toml compatibility.</p>
         {% for key, label in protocols.items() %}
         <div class="stack separate">
           <label class="check"><input type="checkbox" name="{{ key }}" {% if values[key] %}checked{% endif %}> Enable {{ label }}</label>
@@ -160,7 +161,7 @@
             {% if key == 'subscription' %}<option value="disabled" {% if values[key] == 'disabled' %} selected{% endif %}>Configured and disabled</option>{% endif %}
             <option value="on" {% if values[key] == 'on' %} selected{% endif %}>Enabled</option>
           </select></label>
-          {% if key == 'metrics' %}<p class="subtle">Requires HTTP/1.1. Keep metrics on loopback unless the network is protected.</p>{% endif %}
+          {% if key == 'metrics' %}<p class="subtle">Keep metrics on loopback unless the network is protected.</p>{% endif %}
           {% if key == 'subscription' %}<p class="subtle">The hostname must match a VPN TLS host; the path must not overlap other endpoint paths.</p>{% endif %}
           {{ fields(items, key ~ '.') }}
         </div>

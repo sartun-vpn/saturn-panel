@@ -497,8 +497,13 @@ def validate_restore(changes, components, current, client_address=None):
             records = json.loads(read(subscriptions_store, "{}"))
             secret = records.get("secret", "") if isinstance(records, dict) else None
             clients = records.get("clients", {}) if isinstance(records, dict) else None
+            has_tokens = isinstance(clients, dict) and any(
+                isinstance(record, dict) and bool(record.get("token_hash")) for record in clients.values()
+            )
             if (not isinstance(clients, dict)
-                    or (secret and (not isinstance(secret, str) or not re.fullmatch(r"[0-9a-f]{64}", secret)))
+                    or not isinstance(secret, str)
+                    or (secret and not re.fullmatch(r"[0-9a-f]{64}", secret))
+                    or (has_tokens and not secret)
                     or any(not isinstance(record, dict) or (record.get("token_hash") and
                             (not isinstance(record["token_hash"], str) or
                              not re.fullmatch(r"[0-9a-f]{64}", record["token_hash"])))

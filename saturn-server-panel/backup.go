@@ -57,6 +57,15 @@ func validBackupState(data state) bool {
 	if data.Login == "" || len(data.Hash) != 32 || len(data.Salt) < 16 {
 		return false
 	}
+	if data.PublicURL != "" {
+		normalized, err := normalizePublicURL(data.PublicURL)
+		if err != nil || normalized != data.PublicURL {
+			return false
+		}
+	}
+	if len(data.ShareSecret) != 0 && len(data.ShareSecret) != 32 {
+		return false
+	}
 	ids := make(map[string]bool)
 	outbounds := map[string]bool{"": true, blockOutboundID: true}
 	for _, o := range data.Outbounds {
@@ -79,6 +88,11 @@ func validBackupState(data state) bool {
 		for _, c := range i.Clients {
 			if logins[c.Login] || !backupLogin.MatchString(c.Login) || !backupPassword.MatchString(c.Password) {
 				return false
+			}
+			if c.Share != nil {
+				if len(data.ShareSecret) != 32 || !validShareDigest(c.Share.Digest) || c.Share.Generation == 0 || c.Share.Generation != c.ShareGeneration {
+					return false
+				}
 			}
 			logins[c.Login] = true
 		}

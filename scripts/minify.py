@@ -47,10 +47,17 @@ def minify_html(source):
     return "\n".join(line for line in lines if line) + "\n"
 
 
+REGEX_PREFIX_KEYWORDS = frozenset({
+    "return", "case", "throw", "delete", "void", "typeof", "in", "instanceof",
+    "new", "else", "do", "await", "yield", "of",
+})
+
+
 def minify_js(source):
     out = []
     i, n = 0, len(source)
     in_template = False
+    can_regex = True
     while i < n:
         c = source[i]
         if in_template:
@@ -59,6 +66,7 @@ def minify_js(source):
                 j += 2 if source[j] == "\\" else 1
             out.append(source[i:min(j + 1, n)])
             in_template = j >= n
+            can_regex = False
             i = j + 1
             continue
         if c in "'\"":
@@ -71,6 +79,7 @@ def minify_js(source):
                     break
                 j += 1
             out.append(source[i:min(j + 1, n)])
+            can_regex = False
             i = j + 1
             continue
         if c == "`":
@@ -84,10 +93,12 @@ def minify_js(source):
                 j += 1
             if j < n:
                 out.append(source[i:j + 1])
+                can_regex = False
                 i = j + 1
             else:
                 out.append(source[i:])
                 in_template = True
+                can_regex = False
                 i = n
             continue
         if c == "/" and source[i:i + 2] == "//":
@@ -98,7 +109,62 @@ def minify_js(source):
             end = source.find("*/", i + 2)
             i = n if end < 0 else end + 2
             continue
+        if c == "/" and can_regex:
+            j = i + 1
+            in_class = False
+            while j < n:
+                ch = source[j]
+                if ch == "\n":
+                    break
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == "[":
+                    in_class = True
+                elif ch == "]":
+                    in_class = False
+                elif ch == "/" and not in_class:
+                    j += 1
+                    while j < n and source[j].isalpha():
+                        j += 1
+                    break
+                j += 1
+            out.append(source[i:j])
+            can_regex = False
+            i = j
+            continue
+        if c.isalpha() or c in "_$":
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in "_$"):
+                j += 1
+            word = source[i:j]
+            out.append(word)
+            can_regex = word in REGEX_PREFIX_KEYWORDS
+            i = j
+            continue
+        if c.isdigit():
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in "._"):
+                j += 1
+            out.append(source[i:j])
+            can_regex = False
+            i = j
+            continue
+        if source[i:i + 2] in ("++", "--"):
+            out.append(source[i:i + 2])
+            can_regex = False
+            i += 2
+            continue
+        if source[i:i + 2] == "=>":
+            out.append("=>")
+            can_regex = True
+            i += 2
+            continue
         out.append(c)
+        if c in "([=,:;!&|?~+-*%^<>{}/":
+            can_regex = True
+        elif c in ")]":
+            can_regex = False
         i += 1
     lines = []
     for line in "".join(out).splitlines():

@@ -81,7 +81,7 @@ Requires client-management permission. Returns HTTP `204` on success (also when 
 
   The fields match the direct `saturn://v1` link: `addresses` is the public address, `sni` the TLS name, `pin_sha256` the leaf certificate SHA-256, and `device_key` the Ed25519 device seed. `device_key` changes after password rotation while the token stays valid.
 - `HEAD` returns the same status and headers without a body.
-- Statuses: unknown, malformed, revoked or deleted tokens return `404`; disabled or expired clients, disabled Inbounds and clients over quota return `403`; a missing running Endpoint returns `409`. The `Content-Type` is `text/plain` for error responses.
+- Statuses: unknown, malformed, revoked or deleted tokens return `404`; disabled or expired clients, disabled Inbounds and clients over quota return `403`; a missing running Endpoint or an unconfigured/cleared Public HTTPS URL returns `409`. The `Content-Type` is `text/plain` for error responses.
 
 ## Edit a client
 

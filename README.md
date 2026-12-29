@@ -138,7 +138,7 @@ The **Release** workflow verifies that the tag matches the publication date, rer
 
 ## Dashboard
 
-The dashboard shows the state of the panel, Saturn Endpoint, Xray routing, and Caddy when it is managed by st. A readiness checklist links the remaining setup steps, and endpoint or Xray can be restarted without SSH. It also shows host CPU, memory, disk space, uptime, client totals, real host traffic, load and traffic history for 1 hour, 24 hours, 7 days, or 30 days, certificate expiry warnings, and recent administrative activity. Connected client accounts appear only when the Endpoint exposes per-client metrics; the panel does not invent session or per-client traffic values.
+The dashboard shows the state of the panel, Saturn Endpoint, Xray routing, and Caddy when it is managed by saturn. A readiness checklist links the remaining setup steps, and endpoint or Xray can be restarted without SSH. It also shows host CPU, memory, disk space, uptime, client totals, real host traffic, load and traffic history for 1 hour, 24 hours, 7 days, or 30 days, certificate expiry warnings, and recent administrative activity. Connected client accounts appear only when the Endpoint exposes metrics; the panel does not invent session or per-client traffic values.
 
 Panel settings are cached by file version, service states are queried in one systemctl call, certificate inspection is reused until the file changes, and static assets are cacheable. Caddy compresses managed HTTPS responses. The Waitress service handles eight concurrent requests by default.
 
@@ -148,7 +148,7 @@ Recent activity is stored privately in `/var/lib/saturn/activity.jsonl` and is a
 
 The endpoint page is split into General, Protocols, Network, and Services & advanced tabs. Each change is validated, previewed as a TOML diff, backed up, written atomically, and applied with an endpoint restart only after the preview is accepted.
 
-In each client card, set HTTP/1.1 and HTTP/2 or HTTP/3 connection limits. Blank limits inherit the Endpoint defaults. To display native session counts, traffic counters, and observed IPs in client cards, enable HTTP/1.1 and per-client metrics on a loopback address in **Endpoint settings**. Traffic counters reset when the Endpoint restarts.
+In each client card, set HTTP/1.1 and HTTP/2 or HTTP/3 connection limits (mapped to `max_sessions` in `devices.toml`). Blank limits inherit the Endpoint defaults. To display native session counts, traffic counters, and observed IPs in client cards, configure the loopback metrics listener in **Endpoint settings**. Traffic counters reset when the Endpoint restarts.
 
 Use **Saturn → Services & advanced** to configure protocol buffers and limits, native forwarding, ICMP, Prometheus metrics, or HTTPS subscriptions. Open **Connection filters** from the same tab to add, reorder, and preview native inbound rules. The advanced TOML editor and startup options are on the same page. saturn saves a configuration backup before applying either form and restores the previous files if the Endpoint fails to restart. The dashboard restarts the endpoint or Xray on request and checks whether the node is ready.
 
