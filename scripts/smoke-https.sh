@@ -18,7 +18,13 @@ sudo bash install.sh --source "$PWD" --external-proxy >"$work/install.log" 2>&1 
     exit 1
 }
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'CADDY'
+{
+    skip_install_trust
+    auto_https disable_redirects
+}
+
 localhost {
+    bind 127.0.0.1 ::1
     tls internal
     reverse_proxy 127.0.0.1:8080
 }
