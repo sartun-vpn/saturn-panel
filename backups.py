@@ -555,6 +555,9 @@ def restore_staged(manifest, staged, current, client_address, rollback_certbot):
 
     def switch(action, unit):
         touched.add(unit)
+        if action == "restart" and unit == b.ENDPOINT_UNIT:
+            b.sync_saturn_configs()
+            b.verify_endpoint_config()
         b.service(action, unit)
         if action == "restart" and unit == b.ENDPOINT_UNIT:
             b.active_endpoint()

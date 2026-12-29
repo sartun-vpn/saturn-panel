@@ -10,8 +10,8 @@ sudoers=/etc/sudoers.d/saturn
 launcher=/usr/local/bin/saturn
 managed_units=(saturn.service saturn-endpoint.service saturn-router.service)
 support_units=(saturn-acme.service saturn-acme.timer saturn-metrics.service saturn-metrics.timer saturn-backups.service saturn-backups.timer saturn-update.service)
-endpoint_tag=v1.0.0
-client_tag=v1.0.0
+endpoint_tag=v1.0.1
+client_tag=v1.0.1
 xray_tag=v26.11.9
 # Releases are named by publication date: YY.MM.DD.
 version_re='[0-9]{2}\.[0-9]{2}\.[0-9]{2}'

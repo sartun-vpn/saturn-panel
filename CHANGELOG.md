@@ -2,6 +2,13 @@
 
 Versions are named by publication date: YY.MM.DD.
 
+## 26.12.29
+
+- Ship Saturn Endpoint and Client `v1.0.1` (hardened FFI lifecycle, TCP mux, QUIC, TUN, server security, and CLI fixes).
+- Fix a configuration-lock deadlock during `saturn-endpoint.service` startup/restart: `--run-endpoint` now acquires `.configuration.lock` non-blockingly and skips re-sync when the caller already holds the lock, while `apply_routing()`, `backups.restore_staged()`, and dashboard restarts call `sync_saturn_configs()` and `verify_endpoint_config()` explicitly before restarting the endpoint.
+- Harden Python panel: sync `alpn_tcp`/`alpn_quic`, `max_sessions`, `decoy`, `connect_timeout_ms`, and `idle_timeout_secs` in `sync_saturn_configs()`; validate public export addresses; enable SQLite `WAL` and `busy_timeout`; enforce `certificates.path()` bounds; prevent MFA disable rate-limit bypass; harden `install.sh` fresh-install cleanup and `saturn info`; fix `minify.py`; add Caddy diagnostics in `smoke-https.sh`.
+- Harden Go `saturn-server-panel`: default `allow_private` to `false` in `prepareEndpoint()`, rotate only `-auto.backup` snapshots, eliminate login TOCTOU, parse multipart uploads outside `p.mu`, validate `PublicURL`/`ShareSecret`/`Share`, and upgrade the systemd unit during reinstall.
+
 ## 26.12.28
 
 - Use the canonical `saturn-vpn` GitHub organization and `https://saturn-vpn.github.io/` documentation URLs in installers, update checks, invite pages, tests, and package metadata.

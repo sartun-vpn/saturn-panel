@@ -39,14 +39,19 @@ ENDPOINT_UNIT, ROUTER_UNIT = "saturn-endpoint.service", "saturn-router.service"
 SYSTEMCTL = os.environ.get("SATURN_SYSTEMCTL", "/usr/bin/systemctl")
 
 @contextmanager
-def configuration_change():
+def configuration_change(blocking=True):
     with LOCK:
         if fcntl is None:
-            yield
+            yield True
         else:
             with (STATE / ".configuration.lock").open("ab") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                yield
+                flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    fcntl.flock(lock, flags)
+                except BlockingIOError:
+                    yield False
+                    return
+                yield True
 
 def read(path, default=None):
     try:
@@ -496,6 +501,9 @@ def apply_routing(spec):
         for needed, action, unit in steps:
             if needed:
                 touched.append(unit)
+                if unit == ENDPOINT_UNIT and action == "restart":
+                    sync_saturn_configs()
+                    verify_endpoint_config()
                 service(action, unit)
                 if unit == ENDPOINT_UNIT:
                     active_endpoint()
@@ -504,6 +512,8 @@ def apply_routing(spec):
         if ROUTER_UNIT in touched and router_active:
             service("restart", ROUTER_UNIT)
         if ENDPOINT_UNIT in touched:
+            sync_saturn_configs()
+            verify_endpoint_config()
             service("restart", ENDPOINT_UNIT)
             active_endpoint()
         if not router_active and touched:

@@ -13,7 +13,7 @@
 #   SATURN_PANEL_TAG           panel release tag (default: latest)
 #   SATURN_PANEL_BASE_URL      base URL containing the panel archive and .sha256
 #   BASE_URL                   alias for SATURN_PANEL_BASE_URL
-#   SATURN_ENDPOINT_TAG        Saturn Endpoint tag (default: v1.0.0)
+#   SATURN_ENDPOINT_TAG        Saturn Endpoint tag (default: v1.0.1)
 #   SATURN_ENDPOINT_BASE_URL   base URL containing SATURN_ENDPOINT_TAG assets
 set -euo pipefail
 umask 077
@@ -42,7 +42,7 @@ esac
 
 panel_tag=${SATURN_PANEL_TAG:-}
 panel_base=${SATURN_PANEL_BASE_URL:-${BASE_URL:-}}
-endpoint_tag=${SATURN_ENDPOINT_TAG:-v1.0.0}
+endpoint_tag=${SATURN_ENDPOINT_TAG:-v1.0.1}
 endpoint_base=${SATURN_ENDPOINT_BASE_URL:-}
 [[ $endpoint_tag =~ ^[A-Za-z0-9._-]+$ ]] || die "Invalid SATURN_ENDPOINT_TAG: $endpoint_tag"
 if [[ -n $panel_tag ]]; then

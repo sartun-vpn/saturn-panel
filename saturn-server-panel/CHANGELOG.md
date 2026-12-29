@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12.29
+
+- Default Saturn Endpoint `SATURN_ENDPOINT_TAG` to `v1.0.1` (hardened server security, TCP mux, QUIC, TUN, and CLI fixes).
+- Harden Go server panel: default `allow_private = false` in `prepareEndpoint()`, rotate only `-auto.backup` files, fix login lock TOCTOU, move `ParseMultipartForm` outside `p.mu`, validate `PublicURL`/`ShareSecret`/`Share`, and upgrade the systemd unit in `scripts/install.sh`.
+
 ## 26.12.28
 
 - Point the Go module, installer defaults, and documentation links at the canonical `saturn-vpn` organization and `https://saturn-vpn.github.io/`.

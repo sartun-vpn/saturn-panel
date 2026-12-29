@@ -189,10 +189,11 @@ class PanelFixesTest(unittest.TestCase):
         events = []
 
         @contextlib.contextmanager
-        def fake_lock():
+        def fake_lock(blocking=True):
+            self.assertIs(blocking, False)
             events.append("enter")
             try:
-                yield
+                yield True
             finally:
                 events.append("exit")
 
@@ -207,15 +208,50 @@ class PanelFixesTest(unittest.TestCase):
                     patch.object(backend, "configuration_change", fake_lock), \
                     patch.object(panel_app, "read_vpn", return_value={"listen_address": "127.0.0.1:443"}), \
                     patch.object(backend, "check_clients"), \
-                    patch.object(backend, "sync_saturn_configs"), \
-                    patch.object(backend, "verify_endpoint_config"), \
+                    patch.object(backend, "sync_saturn_configs") as sync_mock, \
+                    patch.object(backend, "verify_endpoint_config") as verify_mock, \
                     patch.object(backend, "endpoint_command", return_value=["saturn-server", "--config", "server.toml"]), \
                     patch.object(os, "chdir"), \
                     patch.object(os, "execv", side_effect=fake_execv):
                 with self.assertRaises(SystemExit):
                     panel_app.main()
+        sync_mock.assert_called_once()
+        verify_mock.assert_called_once()
         self.assertEqual(events[0:2], ["enter", "exit"])
         self.assertEqual(events[2][0], "execv")
+
+    def test_run_endpoint_skips_sync_when_configuration_lock_held(self):
+        import contextlib
+        import sys
+        events = []
+
+        @contextlib.contextmanager
+        def busy_lock(blocking=True):
+            self.assertIs(blocking, False)
+            events.append("busy")
+            yield False
+
+        def fake_execv(exe, cmd):
+            events.append(("execv", exe, cmd))
+            raise SystemExit(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)
+            (cfg / backend.SERVER_TOML.name).write_text("listen_udp = '127.0.0.1:443'\n", encoding="utf-8")
+            with patch.object(sys, "argv", ["app.py", "--run-endpoint"]), \
+                    patch.object(backend, "CONFIG", cfg), \
+                    patch.object(backend, "configuration_change", busy_lock), \
+                    patch.object(backend, "sync_saturn_configs") as sync_mock, \
+                    patch.object(backend, "verify_endpoint_config") as verify_mock, \
+                    patch.object(backend, "endpoint_command", return_value=["saturn-server", "--config", "server.toml"]), \
+                    patch.object(os, "chdir"), \
+                    patch.object(os, "execv", side_effect=fake_execv):
+                with self.assertRaises(SystemExit):
+                    panel_app.main()
+        sync_mock.assert_not_called()
+        verify_mock.assert_not_called()
+        self.assertEqual(events[0], "busy")
+        self.assertEqual(events[1][0], "execv")
 
     def test_save_settings_rejects_invalid_and_wildcard_public_addresses(self):
         import re

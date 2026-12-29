@@ -30,7 +30,7 @@ A self-hosted web administration panel for **Saturn** VPN endpoints, plus the st
 
 Requires systemd and Python 3.9 or later on Debian or Ubuntu, on x86-64 (ARM64 only where the Saturn release publishes a `linux-aarch64` archive).
 
-1. Run one command on the server. On a fresh install it also creates the first node and the first client `owner`, starts Saturn Endpoint (v1.0.0) and verifies its `check-config` and loopback `/health`:
+1. Run one command on the server. On a fresh install it also creates the first node and the first client `owner`, starts Saturn Endpoint (v1.0.1) and verifies its `check-config` and loopback `/health`:
 
    ```bash
    curl -fsSL -o /tmp/saturn-bootstrap.sh https://github.com/saturn-vpn/saturn-panel/releases/latest/download/bootstrap.sh
@@ -46,7 +46,7 @@ Requires systemd and Python 3.9 or later on Debian or Ubuntu, on x86-64 (ARM64 o
    Point the domain's DNS records at the server first and allow inbound TCP 80 and 443 for Caddy. The installer prints the invite link `https://panel.example.com/s/<token>` and the `Open in Saturn` deep link, saves both to `/root/saturn-signin.txt`, and opens the VPN node on TCP/UDP port **8443** (Caddy owns 443).
 3. Open the link on the client device (or scan its QR code in the panel), then connect.
 
-Installation artifacts: the panel, `saturn-server` v1.0.0, `saturn-client` v1.0.0 (both verified against the `SHA256SUMS.txt` of the Saturn release) and Xray v26.11.9 (pinned checksum). Credentials never appear in the journal; the installer prints them once and saves them to the root-only file.
+Installation artifacts: the panel, `saturn-server` v1.0.1, `saturn-client` v1.0.1 (both verified against the `SHA256SUMS.txt` of the Saturn release) and Xray v26.11.9 (pinned checksum). Credentials never appear in the journal; the installer prints them once and saves them to the root-only file.
 
 ### Without a domain (HTTP, direct link)
 
@@ -161,7 +161,7 @@ To switch to an existing credentials or filter file, change only its path in `vp
 
 The installer stops if it finds an unmanaged `saturn.service`. To migrate an existing installation, back it up, move the configuration and certificates into `/etc/saturn`, verify the paths and permissions for `saturn`, then retire the old service before installing. Reinstalling preserves the endpoint configuration, admin account, routing settings, and uploaded geodata files.
 
-[Saturn README](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md) | [Saturn protocol specification](https://github.com/saturn-vpn/saturn/blob/v1.0.0/docs/SPEC.md)
+[Saturn README](https://github.com/saturn-vpn/saturn/blob/v1.0.1/README.md) | [Saturn protocol specification](https://github.com/saturn-vpn/saturn/blob/v1.0.1/docs/SPEC.md)
 
 ## Routing and cascades
 
@@ -180,7 +180,7 @@ Upload additional Xray `.dat` databases under **Geodata files**. An optional SHA
 
 Xray receives the destination address, port, and hostname when available. Rules apply to all clients through the shared SOCKS5 inbound. Use IP rules for connections without an available hostname. UDP support depends on the outbound. HTTP proxies handle TCP.
 
-[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client CLI](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md)
+[Xray routing rules and geodata](https://xtls.github.io/en/config/routing.html) | [Xray outbounds](https://xtls.github.io/en/config/outbound.html) | [Saturn Client CLI](https://github.com/saturn-vpn/saturn/blob/v1.0.1/README.md)
 
 ## Design references
 
@@ -189,4 +189,4 @@ Xray receives the destination address, port, and hostname when available. Rules 
 | [agentsys-client](https://github.com/smoothie-ws/agentsys-client) | The interface style: borderless controls, derived tones, rounded highlights, dark and light themes. |
 | [wg-easy](https://github.com/wg-easy/wg-easy) | The client list is the landing page, and exports are available from each client's actions. |
 | [3x-ui](https://github.com/MHSanaei/3x-ui/blob/main/docs/content/docs/en/operations/outbounds-routing.mdx) | Named outbounds, ordered rules, geodata, and advanced editing. |
-| [Saturn v1.0 node](https://github.com/saturn-vpn/saturn/blob/v1.0.0/README.md) | saturn preserves the panel TOML files, generates `server.toml`/`devices.toml` for `saturn-server`, and sends traffic through one SOCKS5 outbound to a separate router. |
+| [Saturn v1.0 node](https://github.com/saturn-vpn/saturn/blob/v1.0.1/README.md) | saturn preserves the panel TOML files, generates `server.toml`/`devices.toml` for `saturn-server`, and sends traffic through one SOCKS5 outbound to a separate router. |

@@ -580,6 +580,9 @@ def restart_service():
         raise ValueError("Configure Saturn before restarting the endpoint.")
     if unit == b.ROUTER_UNIT and not routing_enabled():
         raise ValueError("Enable routing before restarting Xray.")
+    if unit == b.ENDPOINT_UNIT:
+        b.sync_saturn_configs()
+        b.verify_endpoint_config()
     b.service("restart", unit)
     if unit == b.ENDPOINT_UNIT:
         b.active_endpoint()
@@ -1484,11 +1487,14 @@ def main():
     if args.routing_enabled:
         raise SystemExit(0 if b.load_routing()["enabled"] else 1)
     if args.run_endpoint:
-        with b.configuration_change():
-            vpn = read_vpn()
-            b.check_clients(vpn)
-            b.sync_saturn_configs(vpn)
-            b.verify_endpoint_config()
+        with b.configuration_change(blocking=False) as locked:
+            if locked:
+                vpn = read_vpn()
+                b.check_clients(vpn)
+                b.sync_saturn_configs(vpn)
+                b.verify_endpoint_config()
+            elif not (b.CONFIG / b.SERVER_TOML.name).is_file():
+                raise RuntimeError("Saturn server configuration has not been generated yet.")
             command_line = b.endpoint_command(b.launch_options())
         os.chdir(b.CONFIG)
         os.execv(b.ENDPOINT, command_line)

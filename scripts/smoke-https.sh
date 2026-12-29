@@ -25,7 +25,12 @@ localhost {
 CADDY
 sudo chmod 0644 /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl restart caddy.service
+if ! sudo systemctl restart caddy.service; then
+    sudo systemctl status caddy.service --no-pager || true
+    sudo journalctl -u caddy.service -n 50 --no-pager || true
+    sudo ss -ltnp || true
+    exit 1
+fi
 for _ in {1..30}; do
     if sudo test -s /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt; then break; fi
     sleep 1
