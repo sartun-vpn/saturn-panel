@@ -1521,7 +1521,8 @@ def main():
     host, port = panel_bind()
     served_app = loopback_proxy_app(app) if PUBLIC_HTTPS else app
     serve(served_app, host=host, port=port,
-          threads=8, max_request_body_size=app.config["MAX_CONTENT_LENGTH"])
+          threads=8, max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+          clear_untrusted_proxy_headers=not PUBLIC_HTTPS)
 
 if __name__ == "__main__":
     main()

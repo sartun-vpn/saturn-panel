@@ -437,6 +437,60 @@ class PanelFixesTest(unittest.TestCase):
         endpoint_tpl = (Path(__file__).resolve().parents[1] / "templates" / "endpoint.html").read_text(encoding="utf-8")
         self.assertIn('name="public_address"', endpoint_tpl)
 
+    def test_main_disables_outer_waitress_proxy_clearing_when_public_https(self):
+        import sys
+        seen = []
+
+        def fake_inner(env, start_response):
+            seen.append({
+                "scheme": env.get("wsgi.url_scheme"),
+                "remote": env.get("REMOTE_ADDR"),
+                "xff": env.get("HTTP_X_FORWARDED_FOR"),
+                "xfp": env.get("HTTP_X_FORWARDED_PROTO"),
+            })
+            start_response("200 OK", [])
+            return [b"ok"]
+
+        with patch.object(sys, "argv", ["app.py"]), \
+                patch.object(panel_app, "PUBLIC_HTTPS", True), \
+                patch.object(panel_app, "settings", return_value={"secret": "test-secret"}), \
+                patch.object(panel_app, "install_log_redaction"), \
+                patch.object(panel_app, "panel_bind", return_value=("127.0.0.1", 8080)), \
+                patch.object(panel_app, "app", fake_inner), \
+                patch.object(panel_app, "serve") as serve_mock:
+            fake_inner.secret_key = None
+            fake_inner.logger = panel_app.logging.getLogger("test-waitress-proxy")
+            fake_inner.config = {"MAX_CONTENT_LENGTH": 1024}
+            panel_app.main()
+            self.assertIs(serve_mock.call_args.kwargs.get("clear_untrusted_proxy_headers"), False)
+            served_app = serve_mock.call_args.args[0]
+            for remote in ("127.0.0.1", "::1", "203.0.113.9"):
+                env = {
+                    "REMOTE_ADDR": remote,
+                    "HTTP_HOST": "localhost",
+                    "wsgi.url_scheme": "http",
+                    "HTTP_X_FORWARDED_PROTO": "https",
+                    "HTTP_X_FORWARDED_FOR": "198.51.100.7",
+                }
+                list(served_app(env, lambda status, headers: None))
+            self.assertEqual(seen[0]["scheme"], "https")
+            self.assertEqual(seen[0]["remote"], "198.51.100.7")
+            self.assertEqual(seen[1]["scheme"], "https")
+            self.assertEqual(seen[1]["remote"], "198.51.100.7")
+            self.assertEqual(seen[2]["scheme"], "http")
+            self.assertEqual(seen[2]["remote"], "203.0.113.9")
+            self.assertIsNone(seen[2]["xff"])
+            self.assertIsNone(seen[2]["xfp"])
+
+        with patch.object(sys, "argv", ["app.py"]), \
+                patch.object(panel_app, "PUBLIC_HTTPS", False), \
+                patch.object(panel_app, "settings", return_value={"secret": "test-secret"}), \
+                patch.object(panel_app, "install_log_redaction"), \
+                patch.object(panel_app, "panel_bind", return_value=("0.0.0.0", 8080)), \
+                patch.object(panel_app, "serve") as serve_mock:
+            panel_app.main()
+            self.assertIs(serve_mock.call_args.kwargs.get("clear_untrusted_proxy_headers"), True)
+
 
 if __name__ == "__main__":
     unittest.main()
