@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Saturn Server Panel</title>
+<title>{{if eq .View "portal-login"}}VPN client sign-in · Saturn Server Panel{{else if eq .View "portal"}}{{.Portal.Name}} · Saturn Server Panel{{else if eq .View "login"}}Sign in · Saturn Server Panel{{else if eq .View "overview"}}Overview · Saturn Server Panel{{else if eq .View "diagnostics"}}Diagnostics · Saturn Server Panel{{else if eq .View "backups"}}Backups · Saturn Server Panel{{else if eq .View "outbounds"}}Outbounds · Saturn Server Panel{{else if eq .View "settings"}}Settings · Saturn Server Panel{{else if eq .View "allowlist"}}IP allowlist · Saturn Server Panel{{else if eq .View "totp"}}Two-factor authentication · Saturn Server Panel{{else if eq .View "audit"}}Administrative audit · Saturn Server Panel{{else}}Inbounds · Saturn Server Panel{{end}}</title>
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="stylesheet" href="/web/panel.css">
 <script src="/web/panel.js" defer></script>
@@ -33,7 +33,7 @@
 </dl>
 {{if .Portal.Access}}<form method="post" action="/client/link" data-copy>
 <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="primary">Copy link</button>
-</form><p id="status" role="status"></p>{{end}}
+</form><p id="status" role="status" aria-live="polite"></p>{{end}}
 <form method="post" action="/client/logout">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sign out</button>
 </form>
@@ -51,7 +51,7 @@
 </main>
 {{else}}
 <aside><strong>Saturn</strong>
-<nav>
+<nav aria-label="Primary">
 <a href="/" {{if or (eq .View "overview") (eq .View "backups") (eq .View "diagnostics")}}aria-current="page"{{end}}>Overview</a>
 <a href="/inbounds" {{if eq .View "inbounds"}}aria-current="page"{{end}}>Inbounds</a>
 <a href="/outbounds" {{if eq .View "outbounds"}}aria-current="page"{{end}}>Outbounds</a>
@@ -256,7 +256,7 @@
 {{else}}
 <h1>Inbounds</h1>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<p id="status" role="status"></p>
+<p id="status" role="status" aria-live="polite"></p>
 {{if .ShareURL}}
 <section>
 <h2>Share link for {{.ShareClient}}</h2>

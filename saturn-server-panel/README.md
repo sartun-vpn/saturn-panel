@@ -1,6 +1,26 @@
+<p align="center">
+  <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
+  <a href="https://github.com/saturn-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/saturn-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
+  <a href="https://saturn-vpn.github.io/panel/go-server-panel"><img src="https://img.shields.io/badge/docs-saturn-vpn.github.io-8B5CF6" alt="Documentation" /></a>
+  <img src="https://img.shields.io/badge/go-1.25%2B-00ADD8" alt="Go 1.25+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 License" /></a>
+</p>
+
+<p align="center">
+  <a href="https://saturn-vpn.github.io/">Home</a> ·
+  <a href="https://saturn-vpn.github.io/panel/go-server-panel">Go Server Panel Docs</a> ·
+  <a href="API.md">REST API</a> ·
+  <a href="../README.md">Python Panel</a> ·
+  <a href="https://github.com/saturn-vpn/saturn">SATURN</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-windows">Windows</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-macos">macOS</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-android">Android</a> ·
+  <a href="https://github.com/saturn-vpn/saturn-client-ios">iOS</a>
+</p>
+
 # saturn-server-panel (Go)
 
-Zero-dependency Go server panel managing multiple isolated **SATURN v1.0** `saturn-server` instances (QUIC/H3 + TCP/TLS H2 fallback, stealth decoy, Ed25519 device auth, byte quotas, expiry, customer portal `/client`, **share/subscription links `/s/<token>`**, and `/api/v1/*` REST API).
+Release **26.12.29** — Zero-dependency Go server panel managing multiple isolated **SATURN v1.0** (`saturn-server` `v1.0.1`) instances (QUIC/H3 + TCP/TLS H2 fallback, stealth decoy, Ed25519 device auth, byte quotas, expiry, customer portal `/client`, **share/subscription links `/s/<token>`**, and `/api/v1/*` REST API).
 
 ## Installation
 

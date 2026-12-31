@@ -193,7 +193,7 @@ kbd {
 /* Keyboard focus: a soft ring. The browser keeps it on a text field even when the
    field is clicked, since typing there is the point. */
 :focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -806,9 +806,9 @@ body .icon-grid button.active:not(.dashed-action):hover:not(:disabled) {
   --background: #eef0f3;
   --surface: #ffffff;
   --text: #1d232c;
-  --accent: #b5670f;
+  --accent: #925007;
   --on-accent: #ffffff;
-  --chart-1: #b5670f;
+  --chart-1: #925007;
   --chart-2: #8a919e;
 }
 :root {

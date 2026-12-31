@@ -49,6 +49,7 @@ jobs:
           node --check static/monitoring.js
           node --check static/logs.js
           node --check saturn-server-panel/web/panel.js
+          node --check saturn-server-panel/web/invite.js
           git show --format= --check HEAD
   bootstrap:
     runs-on: ubuntu-24.04

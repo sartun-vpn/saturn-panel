@@ -1,4 +1,5 @@
 """Exercise the installed panel using a real browser; the installer log is private."""
+import os
 import re
 import subprocess
 import sys
@@ -7,14 +8,35 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
+
+def launch_browser(playwright):
+    try:
+        return playwright.chromium.launch()
+    except Exception:
+        for candidate in (
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        ):
+            if candidate.is_file():
+                return playwright.chromium.launch(executable_path=str(candidate))
+        return playwright.chromium.launch(channel="chrome")
+
+
 password = re.search(r"^saturn /saturn \| admin \| (\S+)$", Path(sys.argv[2]).read_text(), re.M)[1]
-base = "http://127.0.0.1:8080/saturn"
+base = os.environ.get("SATURN_PANEL_URL", "http://127.0.0.1:8080/saturn").rstrip("/")
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch()
+    browser = launch_browser(playwright)
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
     console_errors = []
-    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+    http_errors = []
+
+    def watch(target):
+        target.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        target.on("pageerror", lambda err: console_errors.append(str(err)))
+        target.on("response", lambda resp: http_errors.append(f"{resp.status} {resp.url}") if resp.status >= 400 else None)
+
+    watch(page)
     page.goto(base + "/login")
     page.get_by_label("Username").fill("admin")
     page.get_by_label("Password", exact=True).fill(password)
@@ -92,5 +114,32 @@ with sync_playwright() as playwright:
     expect(page.get_by_label("Outbound name").last).to_have_value("browser-proxy")
     expect(page.get_by_label("Domains, one per line").last).to_have_value(r"regexp:^browser\.example$")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Mobile page overflows horizontally"
+
+    # Desktop (1440x900) layout & navigation verification across all panel views.
+    desktop = browser.new_page(viewport={"width": 1440, "height": 900})
+    watch(desktop)
+    desktop.goto(base + "/login")
+    desktop.get_by_label("Username").fill("admin")
+    desktop.get_by_label("Password", exact=True).fill(password)
+    desktop.get_by_role("button", name="Sign in").click()
+    expect(desktop.get_by_role("heading", name="Dashboard")).to_be_visible()
+    for route, heading_text in (
+        ("/", "Dashboard"),
+        ("/clients", re.compile(r"^Clients\b")),
+        ("/endpoint", "Saturn"),
+        ("/tls", "TLS & Certificates"),
+        ("/routing", "Routing"),
+        ("/logs", "Logs"),
+        ("/diagnostics", "Diagnostics"),
+        ("/backups", "Backups"),
+        ("/updates", "Updates"),
+        ("/settings", "Settings"),
+    ):
+        desktop.goto(base + route)
+        expect(desktop.get_by_role("heading", name=heading_text, exact=True)).to_be_visible()
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"Desktop overflow on {route}"
+    desktop.close()
+
     assert not console_errors, f"Unexpected browser console errors: {console_errors}"
+    assert not http_errors, f"Unexpected browser HTTP errors: {http_errors}"
     browser.close()

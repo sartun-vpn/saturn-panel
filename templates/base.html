@@ -55,7 +55,7 @@
 {% endif %}
 <main class="{% if request.endpoint == 'login' %}login-wrap{% endif %}">
   {% for category, message in get_flashed_messages(with_categories=true) %}
-  <p class="notice {{ category }}" role="status">{{ message }}</p>
+  <p class="notice {{ category }}" role="status" aria-live="polite">{{ message }}</p>
   {% endfor %}
   {% block content %}{% endblock %}
 </main>

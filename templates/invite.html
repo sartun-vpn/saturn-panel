@@ -26,6 +26,8 @@
     .link-row input { flex: 1; min-width: 0; font: .85rem ui-monospace, SFMono-Regular, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); }
     button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
     button.done { border-color: var(--accent); color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     ol { margin: 12px 0 0; padding-left: 20px; }
     li { margin-bottom: 8px; }
     a { color: var(--accent); }
@@ -48,6 +50,7 @@
   <div class="link-row">
     <input id="share-link" type="text" readonly value="{{ share_url }}" aria-label="Invite link" spellcheck="false">
     <button type="button" id="copy-link" data-label="Copy">Copy</button>
+    <span id="copy-status" class="sr-only" role="status" aria-live="polite"></span>
   </div>
   <ol>
     <li>Install the Saturn app on your device if it is not installed yet:
@@ -65,12 +68,14 @@
   (function () {
     var button = document.getElementById("copy-link");
     var input = document.getElementById("share-link");
+    var status = document.getElementById("copy-status");
     if (!button || !input) return;
     button.addEventListener("click", function () {
       function done(text) {
         button.textContent = text;
         button.classList.add("done");
-        setTimeout(function () { button.textContent = button.dataset.label; button.classList.remove("done"); }, 1800);
+        if (status) status.textContent = text;
+        setTimeout(function () { button.textContent = button.dataset.label; button.classList.remove("done"); if (status) status.textContent = ""; }, 1800);
       }
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(input.value).then(function () { done("Copied"); }, function () {

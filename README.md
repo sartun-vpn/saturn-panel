@@ -24,7 +24,7 @@
 
 # saturn-panel
 
-A self-hosted web administration panel for **Saturn** VPN endpoints, plus the standalone zero-dependency Go **`saturn-server-panel`** multi-inbound panel inside [`saturn-server-panel/`](saturn-server-panel/README.md). Manage clients, issue stable revocable invite/subscription links (`https://HOST/s/<token>`, `saturn://` deep links and QR codes), configure TLS hosts and server settings from the browser, route traffic through Xray and upstream cascades, and monitor service health.
+Release **26.12.29** — A self-hosted web administration panel for **Saturn** VPN endpoints, plus the standalone zero-dependency Go **`saturn-server-panel`** multi-inbound panel inside [`saturn-server-panel/`](saturn-server-panel/README.md). Manage clients, issue stable revocable invite/subscription links (`https://HOST/s/<token>`, `saturn://` deep links and QR codes), configure TLS hosts and server settings from the browser, route traffic through Xray and upstream cascades, and monitor service health.
 
 ## Quick start (one command)
 
@@ -102,7 +102,7 @@ Open **Updates** to check the latest stable GitHub release, read its notes, comp
 ```bash
 saturn version
 sudo saturn update
-sudo saturn update --version 26.11.26
+sudo saturn update --version 26.12.29
 ```
 
 The installer selects the latest stable GitHub release by default. It preserves `/etc/saturn`, `/var/lib/saturn`, systemd drop-in files, and `/etc/default/saturn`. It restarts active services, which can briefly interrupt VPN connections. If the panel fails to start after an update, the installer restores the previous application files and restarts the services; a slow VPN unit only gets a warning instead of rolling back the panel. Older releases cannot be installed over a newer one.
@@ -130,8 +130,8 @@ Backups of **Client credentials and profiles** also include active invite-link r
 Versions are named by publication date: `YY.MM.DD`. Work takes place on the `dev` branch. GitHub Actions runs on pushes to `dev` and `main`, and on pull requests. CI checks Python, JavaScript, and Bash, then tests installation, updates, and rollback on Linux. To prepare a release, set `VERSION` and add a [CHANGELOG.md](CHANGELOG.md) entry for the publication date on `dev`. After the changes pass review and CI, merge `dev` into `main` and push the matching date tag on the day of publishing.
 
 ```bash
-git tag -a 26.11.26 -m "saturn 26.11.26"
-git push origin 26.11.26
+git tag -a 26.12.29 -m "saturn 26.12.29"
+git push origin 26.12.29
 ```
 
 The **Release** workflow verifies that the tag matches the publication date, reruns the checks, and publishes the archive, SHA-256 checksum, bootstrap script, and compatibility metadata. Run `bash scripts/package.sh` to build the archive locally; it ships minified sources without documentation files. Published artifacts are available from [GitHub Releases](https://github.com/saturn-vpn/saturn-panel/releases).
