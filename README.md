@@ -6,8 +6,8 @@
   <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml"><img src="https://github.com/saturn-vpn/saturn-panel/actions/workflows/server-panel.yml/badge.svg" alt="Saturn Server Panel" /></a>
   <a href="https://github.com/saturn-vpn/saturn-panel/releases/latest"><img src="https://img.shields.io/github/v/release/saturn-vpn/saturn-panel?color=6C9CFF&label=release" alt="Latest Release" /></a>
-  <a href="https://saturn-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-saturn-vpn.github.io-8B5CF6" alt="Documentation" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 License" /></a>
+  <a href="https://saturn-vpn.github.io/panel/"><img src="https://img.shields.io/badge/docs-saturn--vpn.github.io-8B5CF6" alt="Documentation" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B82F6" alt="Apache 2.0 License" /></a>
 </p>
 
 <p align="center">
@@ -25,6 +25,26 @@
 # saturn-panel
 
 Release **26.12.29** — A self-hosted web administration panel for **Saturn** VPN endpoints, plus the standalone zero-dependency Go **`saturn-server-panel`** multi-inbound panel inside [`saturn-server-panel/`](saturn-server-panel/README.md). Manage clients, issue stable revocable invite/subscription links (`https://HOST/s/<token>`, `saturn://` deep links and QR codes), configure TLS hosts and server settings from the browser, route traffic through Xray and upstream cascades, and monitor service health.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screenshots/panel-dashboard.png" alt="Saturn control panel dashboard" /><br/><sub><strong>Dashboard</strong></sub></td>
+    <td align="center" width="50%"><img src="docs/screenshots/panel-clients.png" alt="Client export with share link and QR code" /><br/><sub><strong>Client export &amp; QR</strong></sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/panel-invite.png" alt="Public HTTPS one-click invite page" width="380" />
+</p>
+
+## Two panels at a glance
+
+| Panel | Stack | Best for |
+| --- | --- | --- |
+| **Python `saturn-panel`** (primary) | Python 3.9+, Waitress, Caddy, Xray | Single-server one-command install with managed HTTPS, first node, `owner` client, QR codes, TOTP, backups, and rollback updates |
+| **[Go `saturn-server-panel`](saturn-server-panel/README.md)** | Zero-dependency Go stdlib | Compact loopback-administered multi-inbound server with isolated endpoints, quotas, client portal, and REST API |
 
 ## Quick start (one command)
 

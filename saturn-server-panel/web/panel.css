@@ -50,7 +50,12 @@ li[hidden] { display: none; }
 li details { margin: 0; padding: 6px 9px; }
 form:has(+ [data-metrics]) { display: inline-block; }
 .client-metrics:empty { display: none; }
+dl { display: grid; grid-template-columns: minmax(140px, 240px) minmax(0, 1fr); gap: 8px 16px; margin: 12px 0; }
+dt { color: var(--muted); }
+dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
+  dl { grid-template-columns: 1fr; gap: 2px 0; }
+  dd { margin-bottom: 8px; }
   aside { position: static; width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 8px; gap: 4px; border-right: 0; border-bottom: 1px solid var(--line); }
   aside form { margin: 0 0 0 auto; }
   nav { display: flex; flex-wrap: wrap; gap: 0; }

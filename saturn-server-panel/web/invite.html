@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0B0F1A">
 <title>Saturn VPN invitation</title>
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="stylesheet" href="/web/invite.css">
@@ -11,31 +13,37 @@
 </head>
 <body>
 <main class="invite">
+<div class="brand">
+<img class="brand-icon" src="/web/favicon.svg" alt="" width="40" height="40">
+<div class="brand-text">
 <h1>Saturn VPN</h1>
+<p class="subtitle">Private VPN invitation</p>
+</div>
+</div>
 <p class="muted">You have been invited to connect to a Saturn VPN server.</p>
 <dl>
 <dt>Client</dt><dd>{{.Client}}</dd>
 <dt>Server</dt><dd dir="ltr">{{.Host}}</dd>
 </dl>
 <a class="button primary" href="{{.DeepLink}}" rel="noreferrer">Open in Saturn</a>
-<p class="muted">If the button does not open the app, install the Saturn client for Windows, macOS, Android, or iOS first, then open this page again and tap <strong>Open in Saturn</strong>. You can also paste the link below into the app.</p>
+<p class="muted hint">If the button does not open the app, install Saturn for your platform first, then open this page again or paste the share link below into the app.</p>
 <label class="share">Share link
 <input id="share-url" value="{{.ShareURL}}" readonly spellcheck="false" autocomplete="off" dir="ltr">
 </label>
 <div class="actions">
-<button type="button" class="primary" data-copy-target="share-url">Copy link</button>
+<button type="button" class="secondary" data-copy-target="share-url">Copy link</button>
 </div>
 <p id="status" role="status" aria-live="polite"></p>
 <section class="note">
 <h2>Install the client</h2>
-<p class="muted">Install the Saturn app on your device and allow the VPN connection when asked:</p>
+<p class="muted">Choose your platform and allow the system VPN permission when asked:</p>
 <p class="client-links">
 <a href="https://github.com/saturn-vpn/saturn-client-windows/releases/latest" rel="noreferrer">Windows</a>
 <a href="https://github.com/saturn-vpn/saturn-client-macos/releases/latest" rel="noreferrer">macOS</a>
 <a href="https://github.com/saturn-vpn/saturn-client-android/releases/latest" rel="noreferrer">Android</a>
 <a href="https://github.com/saturn-vpn/saturn-client-ios/releases/latest" rel="noreferrer">iOS</a>
 </p>
-<p class="muted">The invitation adds this server to the app; the link is private, so share it only with the intended person.</p>
+<p class="muted fineprint">This link is private and personal. Share it only with the intended person.</p>
 </section>
 </main>
 </body>
